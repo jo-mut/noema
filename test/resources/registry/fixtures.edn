@@ -1,0 +1,15 @@
+[{:graffedia.entity/id       :fn.demo/greet
+  :graffedia.entity/type     :graffedia.type/execution-function
+  :graffedia.entity/tags     #{:demo/hello :action/query}
+  :graffedia.entity/docs     "Greet someone by name."
+  :graffedia.entity/context  [:demo/name]
+  :graffedia.entity/response [:demo/message]
+  :graffedia.entity/deps     #{:fn.demo/format}}
+
+ {:graffedia.entity/id       :fn.demo/format
+  :graffedia.entity/type     :graffedia.type/execution-function
+  :graffedia.entity/tags     #{:demo/hello :scope/internal}
+  :graffedia.entity/docs     "Format a greeting string."
+  :graffedia.entity/context  [:demo/name]
+  :graffedia.entity/response [:demo/message]
+  :graffedia.entity/deps     #{}}]
