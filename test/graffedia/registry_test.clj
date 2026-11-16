@@ -46,9 +46,15 @@
                                    :graffedia.rule.select/none [:scope/internal]}
            :graffedia.rule/then (fn [e] (swap! !ids conj (:graffedia.entity/id e)))}])
         (is (= [:fn.demo/greet] @!ids))))
-    (testing "static check edn + sources"
+    (testing "static check edn + sources + dep expansion on entities"
       (let [report (check/check-paths
                     ["test/resources/registry/fixtures.edn"]
-                    ["test/graffedia/demo_impl.clj"])]
+                    ["test/graffedia/demo_impl.clj"])
+            greet (->> (:graffedia.check/entities report)
+                       (filter #(= :fn.demo/greet (:graffedia.entity/id %)))
+                       first)]
         (is (empty? (:graffedia.check/errors report)))
-        (is (= 2 (count (:graffedia.check/entities report))))))))
+        (is (= 2 (count (:graffedia.check/entities report))))
+        (is (= #{:fn.demo/format} (:graffedia.check/direct greet)))
+        (is (= #{:fn.demo/format} (:graffedia.check/expanded greet)))
+        (is (empty? (:graffedia.check/missing greet)))))))

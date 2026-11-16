@@ -66,9 +66,56 @@
                   {:id id :path path})))
         (read-forms path)))
 
+(defn expand-deps
+  "Transitive closure of :graffedia.entity/deps starting from `root-id`.
+
+  This is the declared dependency expansion you need to understand before
+  evaluation — every entity that must exist for `root-id`'s closure to be
+  complete. It does **not** mean those deps are auto-invoked; `exec` still
+  only runs what the impl (or caller) explicitly `(exec …)`s.
+
+  Returns {:graffedia.check/direct … :graffedia.check/expanded … :graffedia.check/missing …}
+  where `missing` are ids referenced in the closure but absent from `id->deps`."
+  [id->deps root-id]
+  (let [direct (set (get id->deps root-id #{}))]
+    (loop [front direct
+           seen #{}]
+      (if (empty? front)
+        (let [expanded seen
+              missing (into #{}
+                            (filter #(not (contains? id->deps %)))
+                            expanded)]
+          {:graffedia.check/direct direct
+           :graffedia.check/expanded expanded
+           :graffedia.check/missing missing})
+        (let [id (first front)
+              front (disj front id)]
+          (if (contains? seen id)
+            (recur front seen)
+            (let [kids (set (get id->deps id #{}))
+                  ;; unknown ids still count as expanded leaves
+                  known-kids (set/intersection kids (set (keys id->deps)))
+                  unknown-kids (set/difference kids (set (keys id->deps)))]
+              (recur (into front known-kids)
+                     (into seen (conj unknown-kids id))))))))))
+
+(defn- dep-expansions
+  [entities]
+  (let [id->deps (into {}
+                       (map (fn [e]
+                              [(:graffedia.entity/id e)
+                               (set (:graffedia.entity/deps e))]))
+                       entities)]
+    (into (sorted-map)
+          (map (fn [e]
+                 (let [id (:graffedia.entity/id e)]
+                   [id (expand-deps id->deps id)])))
+          entities)))
+
 (defn check-paths
-  "Compare EDN entity ids to source/id occurrences.
-  `source-paths` may be empty — then only EDN validity is checked."
+  "Compare EDN entity ids to source/id occurrences, and report transitive
+  dep expansion per entity (declared closure + missing deps).
+  `source-paths` may be empty — then source matching is skipped."
   [edn-paths source-paths]
   (let [edn-results (mapcat (fn [p] (entity-results (read-edn p) p)) edn-paths)
         errors (filterv :graffedia.check/error edn-results)
@@ -84,6 +131,11 @@
                      (filter (fn [[_ n]] (> n 1)))
                      (map first)
                      set)
+        expansions (dep-expansions entities)
+        missing-deps (into {}
+                           (keep (fn [[id {:graffedia.check/keys [missing]}]]
+                                   (when (seq missing) [id missing])))
+                           expansions)
         errors (cond-> errors
                  (seq missing-src)
                  (conj {:graffedia.check/error :entity-without-source
@@ -93,7 +145,21 @@
                         :ids orphan-src})
                  (seq dup-edn)
                  (conj {:graffedia.check/error :duplicate-entity-ids
-                        :ids dup-edn}))]
-    {:graffedia.check/entities entities
+                        :ids dup-edn})
+                 (seq missing-deps)
+                 (conj {:graffedia.check/error :missing-deps
+                        :graffedia.check/by-entity missing-deps}))
+        ;; Each entity carries its dep expansion inline — the "fully expanded
+        ;; registry" view for humans and tooling (still not auto-exec).
+        expanded-entities
+        (mapv (fn [e]
+                (merge e (get expansions (:graffedia.entity/id e)
+                              {:graffedia.check/direct #{}
+                               :graffedia.check/expanded #{}
+                               :graffedia.check/missing #{}})))
+              entities)]
+    {:graffedia.check/entities expanded-entities
      :graffedia.check/sources (vec src)
+     :graffedia.check/dep-expansion expansions
      :graffedia.check/errors errors}))
+

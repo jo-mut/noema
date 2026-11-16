@@ -37,6 +37,16 @@ Small Atlas-like semantic runtime: name functions as entities, declare them in E
 
 `run-graph` is experimental / opt-in (not required for named `exec`).
 
+## Runtime demo
+
+Print-driven walkthrough of load → graph → exec → with-redefs → inject → rules → check:
+
+```bash
+clojure -M:demo
+```
+
+Source: [`dev/graffedia/runtime_demo.clj`](dev/graffedia/runtime_demo.clj).
+
 ## Develop
 
 ```bash
