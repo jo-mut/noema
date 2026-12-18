@@ -1,15 +1,16 @@
 {:paths ["src" "resources" "test" "demo"]
  :tasks
- {check {:doc  "Run static registry check against demo declarations"
+ {check {:doc  "Check demo declarations and their matching source files in each scope"
          :requires ([noema.check :as check])
-         :task (let [report (check/check-paths
-                             ["demo/registry/entities.edn"
-                              "demo/registry/fixtures.edn"]
-                             [])]
-                 (when (seq (:noema.check/errors report))
-                   (binding [*out* *err*]
-                     (println report))
-                   (System/exit 1))
-                 (println "ok" (count (:noema.check/entities report)) "entities"))}
+         :task (doseq [[paths source]
+                       [[["demo/registry/entities.edn" "demo/registry/fixtures.edn"] "demo/noema/demo_impl.clj"]
+                        [["demo/registry/video.edn"] "demo/noema/video.clj"]
+                        [["demo/registry/metadata.edn"] "demo/noema/metadata.clj"]]]
+                 (let [report (check/check-paths paths [source])]
+                   (when (seq (:noema.check/errors report))
+                     (binding [*out* *err*]
+                       (println report))
+                     (System/exit 1))
+                   (println "ok" (count (:noema.check/entities report)) "entities in" paths)))}
   test {:doc "Run JVM tests via clojure"
         :task (clojure "-M:test")}}}

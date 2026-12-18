@@ -5,8 +5,9 @@ need no running iNasisi services.
 
 | Command | What it shows |
 | --- | --- |
-| `clojure -M:demo` | Both walkthroughs |
+| `clojure -M:demo` | All three walkthroughs |
 | `clojure -M:demo registry` | Phase 1. Register and query a Garden, Activity and Acton |
+| `clojure -M:demo bindings` | Phase 2. Load EDN locally and bind trusted Clojure functions |
 | `clojure -M:demo functions` | Existing function loader, graph, invocation, overrides, rules and static checks |
 
 See the [full demo walkthrough](../doc/demo-walkthrough.md) for a file-by-file explanation, expected results and REPL examples.
@@ -62,6 +63,27 @@ in a separate registry. The original descriptors stay unchanged.
      (catch clojure.lang.ExceptionInfo e (ex-data e)))
 ```
 
+## Phase 2 — Local loading and binding
+
+Run `clojure -M:demo bindings` or try the following in a fresh REPL.
+
+```clojure
+(require '[noema.registry :as reg]
+         '[noema.exec :as exec])
+
+(def data (reg/load-registry ["registry/video.edn"]))
+(def local (reg/bind-sources data '[noema.video]))
+(exec/exec local :read {:resource {:video "clip.mp4"}})
+;; => {:video "clip.mp4"}
+```
+
+[video.edn](registry/video.edn) declares the Acton and its function.
+[video.clj](noema/video.clj) supplies the annotated function. The printed
+demo resolves the Acton's handler locally and calls it by UUID. The output
+shows that binding preserves the ID and leaves the installed registry alone.
+The optional implementation ID and version come from the Clojure Var.
+Run `bb check` to check the source annotations against each set of declarations.
+
 ## Two publishers, one name
 
 Run this command twice from the project root. It writes two files under
@@ -73,7 +95,7 @@ clojure -M:repl -m noema.publication-demo target/readers
 
 [Video](registry/video.edn) and [Metadata](registry/metadata.edn) each
 declare a `:resources` Acton with `:behavior {:handler :read}`. Both authors
-use `^{:noema.source/id :read}` on their [video](noema/video.clj) and
+use `:noema.source/id :read` on their [video](noema/video.clj) and
 [metadata](noema/metadata.clj) functions. Neither has to type a UUID.
 
 The [walkthrough](noema/publication_demo.clj) publishes each set of

@@ -73,14 +73,39 @@ a `:candidates` map from type to a set of IDs. If both functions are called
 `:read`, invoke by the UUID resolved locally. See the
 [two-publisher demo](demo/README.md#two-publishers-one-name).
 
+## Load and bind locally
+
+```clojure
+(require '[noema.registry :as reg]
+         '[noema.exec :as exec])
+
+(def data (reg/load-registry ["registry/video.edn"]))
+(def local (reg/bind-sources data '[noema.video]))
+(exec/exec local :read {:resource {:video "clip.mp4"}})
+;; => {:video "clip.mp4"}
+```
+
+`load-registry` with paths alone reads EDN data. To load and bind in one
+call, use `(reg/load-registry ["registry/video.edn"] '[noema.video])`.
+You can also pass the registry returned by `publish!` to `bind-sources`.
+These operations return local values. Use `load!` when you want to install
+the completed registry globally.
+
+Each file must contain one EDN vector. An embedded `:noema.entity/impl`
+is rejected. The host chooses trusted namespaces explicitly. Binding
+requires one public function Var per execution function and rejects
+duplicate or unmatched implementations. Optional `:noema.source/impl` and
+`:noema.source/version` metadata describe the implementation. You can
+inspect them on the Var or in the static checker's `:noema.check/sources`.
+
 ## Execution functions
 
 Existing functions may keep keyword IDs. The loader requires implementations
 only for entities of type `:noema.type/execution-function`. A Var may reference
 a function's ID or semantic key. The graph builder indexes execution
 functions by ID. Publishing and merging resolve local function keys in
-`:noema.entity/deps` to their IDs. Calls written in Clojure still use the
-registry passed to `exec` or the installed registry for two-argument calls.
+`:noema.entity/deps` to their IDs. Nested two-argument `exec` calls inherit
+the caller's registry. A top-level two-argument call uses the installed registry.
 
 The [function declarations](demo/registry/fixtures.edn) use the same vector
 format. [demo_impl.clj](demo/noema/demo_impl.clj) supplies the Clojure Vars
@@ -100,7 +125,9 @@ with `:noema.source/id` metadata. To run the example in a fresh REPL, evaluate
 | Fn | Role |
 |----|------|
 | `noema.registry/publish!` | save declarations with stable IDs and return a local registry |
-| `noema.registry/load!` | EDN + source/id vars → registry |
+| `noema.registry/load-registry` | load EDN locally, optionally binding trusted namespaces |
+| `noema.registry/bind-sources` | bind annotated Vars to an existing registry |
+| `noema.registry/load!` | load, bind and install the global registry |
 | `noema.graph/build-graph` | registry → property multigraph |
 | `noema.registry/entities->registry` / `register` | build or extend an immutable registry |
 | `noema.registry/entity` / `of-type` / `tagged` | lookup by ID, key, type or tag |
@@ -113,7 +140,7 @@ with `:noema.source/id` metadata. To run the example in a fresh REPL, evaluate
 ## Demo
 
 Run `clojure -M:demo` from the project root. The [demo guide](demo/README.md)
-shows how to explore the registry in a REPL or run either walkthrough on its own.
+shows how to explore the registry in a REPL or run each walkthrough on its own.
 
 ## Develop
 

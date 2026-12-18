@@ -29,3 +29,13 @@
       (with-out-str (runtime/-main))
       (is (identical? demo/extended (reg/current)))
       (finally (reg/install! previous)))))
+
+(deftest local-binding-walkthrough
+  (is (= {:handler :read
+          :same-id? true
+          :implementation {:noema.source/id :read
+                           :noema.source/impl :video
+                           :noema.source/version "1.0.0"}
+          :result {:video "clip.mp4"}
+          :installed-registry-unchanged? true}
+         (runtime/bindings-walkthrough))))

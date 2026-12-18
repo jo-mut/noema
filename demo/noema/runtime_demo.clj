@@ -112,13 +112,30 @@
     (println "  deps        →  check expansion →  closure ready before call")
     (println))
 
+(defn bindings-walkthrough []
+  (let [installed (reg/current)
+        data (reg/load-registry ["registry/video.edn"])
+        local (reg/bind-sources data '[noema.video])
+        handler (get-in (reg/entity local :inasisi.type/acton :resources) [:behavior :handler])
+        function (reg/entity local :noema.type/execution-function handler)
+        id (:noema.entity/id function)]
+    {:handler handler
+     :same-id? (= id (reg/resolve-id data :noema.type/execution-function handler))
+     :implementation (select-keys (meta (:noema.entity/impl function))
+                                  [:noema.source/id :noema.source/impl :noema.source/version])
+     :result (exec/exec local id {:resource {:video "clip.mp4"}})
+     :installed-registry-unchanged? (identical? installed (reg/current))}))
+
 (defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|functions]" {:section section})))
-  (when (not= section "functions")
+  (when-not (contains? #{nil "registry" "bindings" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|functions]" {:section section})))
+  (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
-  (when (not= section "registry")
+  (when (or (nil? section) (= section "bindings"))
+    (banner "Phase 2 — Local loading and binding")
+    (show "Resolve the Acton handler and invoke the bound function" (bindings-walkthrough)))
+  (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try
         (functions)

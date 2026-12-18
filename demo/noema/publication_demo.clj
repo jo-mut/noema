@@ -7,7 +7,7 @@
 (defn- publish-reader [directory filename source-ns]
   (let [declarations (reg/read-edn-entities (str "registry/" filename))
         local (reg/publish! declarations (io/file directory filename))
-        bound (reg/attach-impls local (reg/collect-source-vars [source-ns]))
+        bound (reg/bind-sources local [source-ns])
         acton (reg/entity bound :inasisi.type/acton :resources)
         handler (get-in acton [:behavior :handler])
         function (reg/entity bound :noema.type/execution-function handler)]

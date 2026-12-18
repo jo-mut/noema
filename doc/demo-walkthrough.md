@@ -1,8 +1,9 @@
 # noema demo walkthrough
 
-This guide follows the Clojure demo with EDN declarations. It covers two examples that you can run independently.
+This guide follows the Clojure demo with EDN declarations. It covers three examples that you can run independently.
 
 - [The registry](#the-registry) shows how a Travel Garden, a read Activity and a Resources Acton can coexist as portable EDN data. You can query them without running iNasisi.
+- [Local loading and binding](#local-loading-and-binding) connects an Acton handler to a Clojure function without installing a registry.
 - [The function runtime](#the-function-runtime) follows a greeting from its EDN declaration to a running Clojure function. It also shows how to inspect dependencies, replace implementations in tests and check the declarations.
 - [The entry point](#the-entry-point) explains how the command line selects the examples and restores the registry.
 - [What the demo proves](#what-the-demo-proves) separates the working features from the planned integration.
@@ -13,8 +14,9 @@ Run these commands from the noema project root. No database or running Garden is
 
 | Command | Result |
 | --- | --- |
-| `clojure -M:demo` | Both examples, starting with the registry |
+| `clojure -M:demo` | All three examples, starting with the registry |
 | `clojure -M:demo registry` | The Phase 1 registry summary |
+| `clojure -M:demo bindings` | The Phase 2 local loading and binding summary |
 | `clojure -M:demo functions` | The seven steps of the function walkthrough |
 | `clojure -M:repl` | A REPL with the demo namespaces available |
 
@@ -29,7 +31,7 @@ Run these commands from the noema project root. No database or running Garden is
 | [demo/noema/runtime_demo.clj](../demo/noema/runtime_demo.clj) | The command-line entry point and printed walkthrough |
 | [test/noema/demo_test.clj](../test/noema/demo_test.clj) | Checks for the registry summary and restoration of the previous registry |
 
-The same word, *registry*, appears in both examples. In the first you pass an immutable map to each lookup. In the second, `load!` also installs a registry that calls to `exec` can find implicitly. That distinction explains why the function walkthrough saves and restores state.
+The registry and binding examples pass immutable maps to each lookup. The function walkthrough uses `load!` to install a registry globally, then restores the previous registry when it finishes.
 
 ## The registry
 
@@ -190,6 +192,27 @@ At the bottom of the file, `(comment …)` holds forms you can evaluate individu
 
 Try changing a tag in `demo/registry/entities.edn`. Evaluate `(require 'noema.registry-demo :reload)` and run `(demo/walkthrough)` again. Reloading rebuilds both registry values from the declarations.
 
+## Local loading and binding
+
+Run `clojure -M:demo bindings`. The [Phase 2 example](../demo/noema/runtime_demo.clj) uses a local registry throughout.
+
+1. `(reg/load-registry ["registry/video.edn"])` reads [two declarations](../demo/registry/video.edn). The Acton names its handler `:read`. The function receives a UUID in memory. A published file would supply its saved UUID.
+2. `(reg/bind-sources data '[noema.video])` scans the public Vars of the [trusted namespace](../demo/noema/video.clj). It matches `:noema.source/id :read` against the execution function. It returns a registry with the Var attached. The original data remains available.
+3. The demo reads the Acton's `[:behavior :handler]`, resolves that key to the function UUID and calls `exec` with the local registry. This example handles the Acton fields in the demo code. Noema itself only needs the function reference.
+4. The summary compares the registry before and after the call and prints the function result.
+
+```clojure
+{:handler :read
+ :same-id? true
+ :implementation {:noema.source/id :read
+                  :noema.source/impl :video
+                  :noema.source/version "1.0.0"}
+ :result {:video "clip.mp4"}
+ :installed-registry-unchanged? true}
+```
+
+The optional implementation ID and version let a host inspect which function it bound. They do not select a release or change the entity ID. Loading with `(reg/load-registry paths namespaces)` combines the first two steps. Passing an empty namespace list requests binding and fails if a function has no implementation. Omit the second argument to inspect declarations alone.
+
 ## The function runtime
 
 ### The two implementations
@@ -342,7 +365,7 @@ A vertex ID is a pair such as `[:noema.vertex.kind/fn :fn.demo/greet]`. `filter`
 
 The declaration of `:deps` explains the dependency to the graph. The explicit call inside `greet` causes the second function to run. This demo does not record Garden execution history.
 
-**REPL detail.** The three-argument form `(exec/exec functions id arg)` selects a registry for the outer call. The nested two-argument call in `greet` still uses `reg/current`. This is why the walkthrough installs the function registry before greeting Ada.
+**Nested calls.** The three-argument form `(exec/exec functions id arg)` selects a registry for the call. When `greet` uses the two-argument form to call `format`, it inherits that registry. A top-level two-argument call uses `reg/current`.
 
 #### Step 4. Temporarily replace a Var
 
@@ -425,19 +448,22 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 
 ```clojure
 (defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|functions]" {:section section})))
-  (when (not= section "functions")
+  (when-not (contains? #{nil "registry" "bindings" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|functions]" {:section section})))
+  (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
-  (when (not= section "registry")
+  (when (or (nil? section) (= section "bindings"))
+    (banner "Phase 2 — Local loading and binding")
+    (show "Resolve the Acton handler and invoke the bound function" (bindings-walkthrough)))
+  (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try
         (functions)
         (finally (reg/install! previous))))))
 ```
 
-`[& [section]]` takes the first command-line argument, or `nil` if none was supplied. An unsupported section raises an exception. With no section, both conditions pass. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
+`[& [section]]` takes the first command-line argument, or `nil` if none was supplied. An unsupported section raises an exception. With no section, all three examples run. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
 
 ## What the demo proves
 
@@ -448,7 +474,7 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 | Inspect the existing function graph and dependencies | Derive the live Garden's available Activities and routes |
 | Keep two independent registry values in memory | Persist registry state or authorize access across Gardens |
 
-Keep the examples separate when experimenting. The function graph expects keyword-identified execution functions. Passing the new mixed Garden registry into that builder is outside its current contract.
+The function graph selects execution functions in a mixed registry. It supports UUIDs and keyword IDs.
 
 The intended iNasisi example will follow a resource read through the Garden's active Activity route, the Acton receptor and behavior, the authorized effector, the Tool and its implementation. The existing iNasisi runtime owns installation, grants and execution history. The demo currently stops at discovering the declarations.
 

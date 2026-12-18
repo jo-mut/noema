@@ -1,28 +1,12 @@
 (ns noema.check
   "Static checker: EDN entities + source forms with :noema.source/id (no eval)."
-  (:require [clojure.edn :as edn]
-            [clojure.set :as set]
+  (:require [clojure.set :as set]
             [clojure.spec.alpha :as s]
             [noema.registry :as reg]
             #?(:clj [clojure.java.io :as io])))
 
-(defn- slurp-path
-  [path]
-  #?(:clj
-     (cond
-       (io/resource path) (slurp (io/resource path))
-       (.exists (io/file path)) (slurp (io/file path))
-       :else (throw (ex-info "EDN/source not found" {:path path})))
-     :cljs
-     (throw (ex-info "check file IO is CLJ/bb only" {:path path}))))
-
-(defn- read-edn [path]
-  (edn/read-string (slurp-path path)))
-
-(defn- entity-results
-  [data path]
-  (if-not (vector? data)
-    [{:noema.check/error :bad-edn-shape :path path}]
+(defn- entity-results [path]
+  (try
     (into []
           (map-indexed
            (fn [i e]
@@ -33,17 +17,22 @@
                 :index i
                 :explain (s/explain-data :noema/entity e)
                 :entity e})))
-          (map reg/normalize-entity data))))
+          (map reg/normalize-entity (reg/read-edn-entities path)))
+    (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
+      (let [{:keys [error index]} (ex-data ex)]
+        [(cond-> {:noema.check/error (or error :invalid-edn) :path path}
+           (some? index) (assoc :index index))]))))
 
-(defn- form->source-id
-  "Extract :noema.source/id from a defn form.
-  Reader meta `^{…}` on the name lands on the symbol's metadata."
+(defn- form->source
+  "Read metadata from a public defn name and its optional attribute map."
   [form]
-  (when (and (seq? form) ('#{defn defn-} (first form)))
-    (let [name-sym (first (filter symbol? (rest form)))]
-      (or (:noema.source/id (meta name-sym))
-          (when-let [attr (first (filter map? (rest form)))]
-            (:noema.source/id attr))))))
+  (when (and (seq? form) (= 'defn (first form)))
+    (let [[_ name-sym & body] form
+          attrs (first (if (string? (first body)) (next body) body))
+          metadata (merge (meta name-sym) (when (map? attrs) attrs))]
+      (when (and (:noema.source/id metadata) (not (:private metadata)))
+        (assoc (select-keys metadata [:noema.source/impl :noema.source/version])
+               :id (:noema.source/id metadata))))))
 
 (defn- read-forms
   [path]
@@ -62,8 +51,8 @@
   [path]
   (into []
         (keep (fn [form]
-                (when-let [id (form->source-id form)]
-                  {:id id :path path})))
+                (when-let [source (form->source form)]
+                  (assoc source :path path))))
         (read-forms path)))
 
 (defn expand-deps
@@ -120,7 +109,7 @@
   dep expansion per entity (declared closure + missing deps).
   `source-paths` may be empty — then source matching is skipped."
   [edn-paths source-paths]
-  (let [edn-results (mapcat (fn [p] (entity-results (read-edn p) p)) edn-paths)
+  (let [edn-results (mapcat entity-results edn-paths)
         errors (filterv :noema.check/error edn-results)
         entities (into [] (comp (filter :ok) (map :entity)) edn-results)
         ids (map :noema.entity/id entities)

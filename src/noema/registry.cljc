@@ -91,17 +91,30 @@
   [entity-seq]
   (reduce register empty-registry entity-seq))
 
+#?(:clj
+   (defn- read-vector [reader path]
+     (let [eof (Object.)
+           data (edn/read {:eof eof} reader)]
+       (when-not (and (vector? data) (identical? eof (edn/read {:eof eof} reader)))
+         (throw (ex-info "expected one EDN vector" {:path path :error :bad-edn-shape})))
+       (doseq [[index entity] (map-indexed vector data)]
+         (when (and (map? entity) (contains? entity :noema.entity/impl))
+           (throw (ex-info "implementations must be bound by the host"
+                           {:path path :index index :error :embedded-implementation}))))
+       data)))
+
 (defn read-edn-entities
-  "Read a classpath-or-file EDN resource that is a vector of entity maps."
+  "Read one vector of declarations from a classpath resource or file, without binding code."
   [path]
-  (let [raw #?(:clj (slurp (or (when (string? path) (io/resource path))
-                               (io/file path))
-                           :encoding "UTF-8")
-               :cljs (throw (ex-info "read-edn-entities is CLJ/bb only" {:path path})))
-        data (edn/read-string raw)]
-    (when-not (vector? data)
-      (throw (ex-info "registry EDN must be a vector of entity maps" {:path path})))
-    data))
+  #?(:clj
+     (try
+       (let [source (or (when (string? path) (io/resource path)) (io/file path))]
+         (with-open [r (java.io.PushbackReader. (io/reader source :encoding "UTF-8"))]
+           (read-vector r path)))
+       (catch clojure.lang.ExceptionInfo e (throw e))
+       (catch Exception e
+         (throw (ex-info "cannot read registry EDN" {:path path :error :invalid-edn} e))))
+     :cljs (throw (ex-info "read-edn-entities is CLJ/bb only" {:path path}))))
 
 (defn- resolve-deps
   "Resolve local function references before their keys can become ambiguous."
@@ -115,14 +128,10 @@
 #?(:clj
    (defn- previous-publication [file]
      (if (.exists file)
-       (with-open [reader (java.io.PushbackReader. (io/reader file :encoding "UTF-8"))]
-         (let [eof (Object.)
-               data (edn/read {:eof eof} reader)]
-           (when-not (and (vector? data)
-                          (every? :noema.entity/id data)
-                          (identical? eof (edn/read {:eof eof} reader)))
-             (throw (ex-info "expected a published vector of entities with IDs" {:file file})))
-           (entities->registry data)))
+       (let [data (read-edn-entities file)]
+         (when-not (every? :noema.entity/id data)
+           (throw (ex-info "expected published entities with IDs" {:file file})))
+         (entities->registry data))
        empty-registry)))
 
 #?(:clj
@@ -242,6 +251,9 @@
       (fn [bindings v]
         (if-let [ref (:noema.source/id (meta v))]
           (do
+            (when (or (:macro (meta v)) (not (bound? v)) (not (fn? @v)))
+              (throw (ex-info "expected an annotated public function"
+                              {:noema.source/id ref :var (symbol v)})))
             (when (contains? bindings ref)
               (throw (ex-info "duplicate implementation" {:noema.source/id ref})))
             (assoc bindings ref v))
@@ -253,12 +265,23 @@
               (distinct ns-syms)))))
 
 #?(:clj
+   (defn bind-sources
+     "Bind all execution functions to annotated public Vars in trusted namespaces.
+     Return a new local registry. The original registry and current installation stay intact."
+     [registry ns-syms]
+     (attach-impls registry (collect-source-vars ns-syms))))
+
+#?(:clj
+   (defn load-registry
+     "Load a local registry from EDN. With trusted namespaces, also require a
+     complete set of implementations. Neither arity installs the registry."
+     ([edn-paths]
+      (entities->registry (mapcat read-edn-entities edn-paths)))
+     ([edn-paths ns-syms]
+      (bind-sources (load-registry edn-paths) ns-syms))))
+
+#?(:clj
    (defn load!
-     "Read EDN paths (classpath or file), collect :noema.source/id vars from
-     namespaces, attach Vars as :noema.entity/impl, install global registry."
+     "Load and bind locally, then install the completed registry."
      [edn-paths ns-syms]
-     (let [entities (mapcat read-edn-entities edn-paths)
-           reg (entities->registry entities)
-           id->var (collect-source-vars ns-syms)
-           reg' (attach-impls reg id->var true)]
-       (install! reg'))))
+     (install! (load-registry edn-paths ns-syms))))
