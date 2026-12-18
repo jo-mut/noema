@@ -13,6 +13,6 @@
   ([system id arg]
    (with-system-keys (reg/current) system id arg))
   ([registry system id arg]
-   (let [e (reg/entity registry id)
+   (let [e (reg/entity registry :noema.type/execution-function id)
          ctx (or (:noema.entity/context e) [])]
      (merge (arg-from-system system ctx) arg))))

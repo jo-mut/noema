@@ -39,6 +39,7 @@
         path (.getAbsolutePath f)
         id (random-uuid)
         entities [{:noema.entity/id (random-uuid)
+                   :noema.entity/key :fn.demo/greet
                    :noema.entity/type :example/activity}
                   {:noema.entity/id (str id)
                    :noema.entity/key :fn.demo/greet
@@ -52,7 +53,7 @@
         (is (empty? (:noema.check/errors report)))
         (is (= #{id} (get-in report [:noema.check/dep-expansion :fn.demo/format
                                      :noema.check/direct]))))
-      (spit f (pr-str (assoc-in entities [0 :noema.entity/key] :fn.demo/greet)))
+      (spit f (pr-str (assoc-in entities [0 :noema.entity/type] :noema.type/execution-function)))
       (is (= [{:noema.check/error :duplicate-entity-keys :keys #{:fn.demo/greet}}]
              (:noema.check/errors (check/check-paths [path] []))))
       (finally (.delete f)))))

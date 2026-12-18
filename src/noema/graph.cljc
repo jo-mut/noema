@@ -1,6 +1,7 @@
 (ns noema.graph
   "Build G=(V,E,λ) from a registry. Edges are map-shaped; indexes by label."
   (:require [noema.edge :as edge]
+            [noema.registry :as reg]
             [noema.specs]
             [clojure.spec.alpha :as s]))
 
@@ -26,11 +27,14 @@
 (defn build-graph
   "Reify entity :deps/:context/:response/:tags into a property multigraph."
   [registry]
-  (let [entities (:noema.registry/entities registry)
+  (let [functions (reg/of-type registry :noema.type/execution-function)
         [vertices edges]
-        (reduce-kv
-         (fn [[vs es] id e]
-           (let [fv (edge/fn-vertex id)
+        (reduce
+         (fn [[vs es] e]
+           (let [id (:noema.entity/id e)
+                 deps (mapv #(reg/resolve-id registry :noema.type/execution-function %)
+                            (:noema.entity/deps e))
+                 fv (edge/fn-vertex id)
                  vs (add-vertex vs fv {:noema.vertex/kind :noema.vertex.kind/fn
                                        :noema.entity/id id})
                  vs (reduce (fn [vs t]
@@ -49,12 +53,12 @@
                                           {:noema.vertex/kind :noema.vertex.kind/fn
                                            :noema.entity/id dep}))
                             vs
-                            (:noema.entity/deps e))
+                            deps)
                  es (reduce (fn [es dep]
                               (add-edge es (edge/make-edge fv (edge/fn-vertex dep)
                                                            :noema.edge.label/depends-on)))
                             es
-                            (:noema.entity/deps e))
+                            deps)
                  es (reduce (fn [es k]
                               (add-edge es (edge/make-edge fv (edge/data-vertex k)
                                                            :noema.edge.label/consumes)))
@@ -72,7 +76,7 @@
                             (:noema.entity/tags e))]
              [vs es]))
          [{} {}]
-         entities)
+         functions)
         [out in] (index-adj edges)
         g {:noema.graph/vertices vertices
            :noema.graph/edges edges

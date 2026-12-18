@@ -5,6 +5,7 @@
             [noema.graph :as graph]
             [noema.query :as q]
             [noema.exec :as exec]
+            [noema.integrant :as integrant]
             [noema.rules :as rules]
             [noema.topo :as topo]
             [noema.check :as check]
@@ -106,7 +107,7 @@
       (finally (reg/install! previous)))))
 
 (deftest invalid-registration
-  (doseq [bad [nil 42 (dissoc read-activity :noema.entity/id)
+  (doseq [bad [nil 42 (dissoc read-activity :noema.entity/id :noema.entity/key)
                (dissoc read-activity :noema.entity/type)
                (assoc read-activity :noema.entity/type "activity")
                (assoc read-activity :noema.entity/id :activity/read)
@@ -134,10 +135,12 @@
     (is (nil? (reg/entity merged :activity/read)))
     (is (empty? (reg/of-type merged :example/activity)))
     (is (empty? (reg/tagged merged :example/resources)))
-    (is (thrown? clojure.lang.ExceptionInfo
-                 (reg/merge-registries merged
-                                       (reg/entities->registry
-                                        [(assoc keep-activity :noema.entity/key :tool/read)]))))))
+    (let [other (assoc keep-activity :noema.entity/key :tool/read :noema.entity/type :example/tool)
+          both (reg/merge-registries merged (reg/entities->registry [other]))]
+      (is (s/valid? :noema/registry both))
+      (is (= newer (reg/entity both read-id)))
+      (is (= other (reg/entity both (:noema.entity/id other))))
+      (is (thrown? clojure.lang.ExceptionInfo (reg/entity both :example/tool :tool/read))))))
 
 (deftest bindings-are-for-functions-only
   (let [f (assoc legacy-function
@@ -154,3 +157,38 @@
                  (reg/attach-impls registry {(:noema.entity/id keep-activity) identity} false)))
     (is (thrown? clojure.lang.ExceptionInfo
                  (reg/attach-impls registry {read-id identity :fn/read identity})))))
+
+(deftest semantic-keys-are-scoped-by-registry-and-type
+  (let [activity (assoc read-activity :noema.entity/key :read)
+        tool (assoc keep-activity :noema.entity/type :example/tool :noema.entity/key :read)
+        a (reg/entities->registry [activity])
+        b (reg/entities->registry [tool])]
+    (is (= activity (reg/entity a :read)))
+    (is (= tool (reg/entity b :read)))
+    (is (nil? (reg/entity a :example/tool :read)))
+    (doseq [r [(reg/merge-registries a b) (reg/entities->registry [tool activity])]]
+      (is (s/valid? :noema/registry r))
+      (is (= activity (reg/entity r :example/activity :read) (reg/entity r read-id)))
+      (is (= tool (reg/entity r :example/tool :read)))
+      (is (nil? (reg/entity r :example/tool read-id)))
+      (is (nil? (reg/entity r :example/activity :missing)))
+      (is (= {:error :ambiguous-key :key :read
+              :candidates {:example/activity #{read-id}
+                           :example/tool #{(:noema.entity/id tool)}}}
+             (try (reg/entity r :read)
+                  (catch clojure.lang.ExceptionInfo e (ex-data e)))))
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (reg/register r (assoc activity :noema.entity/id (random-uuid))))))))
+
+(deftest function-binding-and-execution-use-the-function-scope
+  (let [activity (assoc read-activity :noema.entity/key :read)
+        f (assoc keep-activity
+                 :noema.entity/type :noema.type/execution-function
+                 :noema.entity/key :read
+                 :noema.entity/context [:db])
+        registry (reg/entities->registry [activity f])
+        bound (reg/attach-impls registry {:read identity})]
+    (is (= {:ok 1} (exec/exec bound :read {:ok 1})))
+    (is (= {:db 42} (integrant/with-system-keys bound {:db 42 :extra true} :read {})))
+    (is (= activity (reg/entity bound :example/activity :read)))
+    (is (thrown? clojure.lang.ExceptionInfo (reg/entity bound :read)))))

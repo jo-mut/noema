@@ -9,10 +9,11 @@
 (s/def :noema.vertex.kind/tag #{:noema.vertex.kind/tag})
 
 (s/def :noema.vertex/id
-  (s/tuple #{:noema.vertex.kind/fn
-             :noema.vertex.kind/data
-             :noema.vertex.kind/tag}
-           keyword?))
+  (s/and (s/tuple #{:noema.vertex.kind/fn
+                    :noema.vertex.kind/data
+                    :noema.vertex.kind/tag}
+                  (some-fn keyword? uuid?))
+         (fn [[kind id]] (or (= kind :noema.vertex.kind/fn) (keyword? id)))))
 
 ;; --- entity ----------------------------------------------------------------
 
@@ -23,7 +24,7 @@
 (s/def :noema.entity/docs string?)
 (s/def :noema.entity/context (s/coll-of keyword? :kind vector?))
 (s/def :noema.entity/response (s/coll-of keyword? :kind vector?))
-(s/def :noema.entity/deps (s/coll-of keyword? :kind set?))
+(s/def :noema.entity/deps (s/coll-of :noema.entity/id :kind set?))
 ;; Var on JVM; leave open for host-specific checks
 (s/def :noema.entity/impl any?)
 
@@ -74,14 +75,14 @@
 (s/def :noema.registry/type->ids
   (s/map-of :noema.entity/type (s/coll-of :noema.entity/id :kind set?)))
 
-(s/def :noema.registry/key->id
-  (s/map-of :noema.entity/key :noema.entity/id))
+(s/def :noema.registry/key->type->ids
+  (s/map-of :noema.entity/key :noema.registry/type->ids))
 
 (s/def :noema/registry
   (s/keys :req [:noema.registry/entities
                 :noema.registry/tag->ids
                 :noema.registry/type->ids
-                :noema.registry/key->id]))
+                :noema.registry/key->type->ids]))
 
 (s/def :noema.graph/vertices
   (s/map-of :noema.vertex/id map?))

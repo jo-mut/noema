@@ -25,22 +25,62 @@ local registry, run `clojure -M:repl` from the project root and evaluate
 EDN file preserves the declarations and IDs. A host that needs to execute
 functions must supply compatible implementations.
 
-The registry accepts UUIDs or full UUID strings and stores native UUIDs.
-Types are keywords. A semantic key is optional. Domain fields such as
-`:noema.entity/ref` pass through unchanged.
+## Let Noema assign IDs
 
-`(reg/register registry descriptor)` returns a new registry. Neither it nor
-`entities->registry` changes the installed registry. Registration rejects
-duplicate IDs, duplicate keys and keys that collide with legacy keyword IDs.
-When merging registries, the last descriptor for an ID wins. Distinct IDs
-cannot share a key in the merged registry.
+A developer can write a local key and a type in EDN and use the same key
+in Clojure Var metadata. `#:noema.entity` qualifies the map fields. The
+value `:read` stays local.
+
+```clojure
+(def declarations
+  [#:noema.entity{:key :read
+                  :type :noema.type/execution-function
+                  :docs "Read video content."}])
+
+(def published (reg/publish! declarations "published/video.edn"))
+(reg/resolve-id published :read)  ;; generated UUID
+```
+
+`publish!` takes the complete declaration sequence and a separate output
+file. It returns a registry and saves the declarations with their IDs. Keep
+that file with the project and use one writer per file. Republishing reuses
+the IDs for matching types and keys even when order, docs or code change.
+Publishers can use different output files for independent identities.
+
+- A fresh file starts fresh identities. Removing a declaration from a
+  publication removes its saved ID. Supply the original `:noema.entity/id`
+  to keep it through a rename or restore it later.
+- An explicit UUID or full UUID string is accepted. A conflicting ID for an
+  existing type and key fails before the published file is replaced.
+- `register` and `entities->registry` assign missing IDs in memory. Loading
+  the original ID-free declarations again generates new IDs. Load the
+  published EDN to recover saved IDs.
+- The publication contains data only. Bind implementations separately.
+  Domain fields such as `:activities` and `:behavior` pass through unchanged.
+
+## Looking up names
+
+Keys are unique per type within a set of declarations. An Activity and a
+Tool can both use `:read`. Use `(reg/entity registry :activity :read)` to
+choose the Activity. A missing match returns nil. Registration rejects
+duplicate IDs and keys that collide with legacy keyword IDs.
+
+Resolve local handler names and attach implementations before combining
+independent registries with `reg/merge-registries`. The last descriptor for
+the same ID wins. Different IDs sharing the same name survive the merge.
+An ambiguous lookup throws `ExceptionInfo` with `:error :ambiguous-key` and
+a `:candidates` map from type to a set of IDs. If both functions are called
+`:read`, invoke by the UUID resolved locally. See the
+[two-publisher demo](demo/README.md#two-publishers-one-name).
 
 ## Execution functions
 
 Existing functions may keep keyword IDs. The loader requires implementations
 only for entities of type `:noema.type/execution-function`. A Var may reference
-a function's ID or semantic key. The current graph builder still expects a
-function-only registry with keyword IDs.
+a function's ID or semantic key. The graph builder indexes execution
+functions by ID. Publishing and merging resolve local function keys in
+`:noema.entity/deps` to their IDs. Calls written in Clojure still use the
+registry passed to `exec` or the installed registry for two-argument calls.
 
 The [function declarations](demo/registry/fixtures.edn) use the same vector
 format. [demo_impl.clj](demo/noema/demo_impl.clj) supplies the Clojure Vars
@@ -59,6 +99,7 @@ with `:noema.source/id` metadata. To run the example in a fresh REPL, evaluate
 
 | Fn | Role |
 |----|------|
+| `noema.registry/publish!` | save declarations with stable IDs and return a local registry |
 | `noema.registry/load!` | EDN + source/id vars → registry |
 | `noema.graph/build-graph` | registry → property multigraph |
 | `noema.registry/entities->registry` / `register` | build or extend an immutable registry |

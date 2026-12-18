@@ -60,7 +60,7 @@ Open [entities.edn](../demo/registry/entities.edn). The file contains a vector o
 | Field | Meaning in this example |
 | --- | --- |
 | `:noema.entity/id` | The stable identity. `#uuid` reads a native UUID. Using a fixed value keeps the identity stable across namespace reloads. This demo creates no account or cryptographic keys. |
-| `:noema.entity/key` | An optional readable name. The registry resolves this keyword to the UUID. |
+| `:noema.entity/key` | An optional readable name. The registry resolves this keyword within its entity type. |
 | `:noema.entity/type` | A keyword supplied by the application. Noema can index it without knowing how to build a Garden. |
 | `:noema.entity/tags` | A set of keywords for grouping entities across types. The `#{…}` syntax denotes a set. |
 
@@ -102,16 +102,20 @@ The private predicate `acton?` lets the demo show two stages regardless of file 
 
 The last three `def` forms give the loaded descriptors convenient REPL names. Edit the EDN file to change a declaration.
 
+These examples supply fixed IDs so the lookups are reproducible. You can omit the ID when the declaration supplies a key. Registration then generates a fresh UUID in memory. Use `reg/publish!` to keep that UUID across runs. The [publication demo](../demo/README.md#two-publishers-one-name) shows how two developers can each name a function `:read` and run both in a combined registry.
+
 Registration normalizes full UUID strings to UUID values, validates the descriptor, checks for conflicting identities and updates four maps. The [specs](../src/noema/specs.cljc) describe the accepted shapes.
 
 | Registry map | Key | Value |
 | --- | --- | --- |
 | `:noema.registry/entities` | UUID or legacy function ID | Complete entity map |
-| `:noema.registry/key->id` | Semantic key | One ID |
+| `:noema.registry/key->type->ids` | Semantic key | Map from entity type to a set of IDs |
 | `:noema.registry/type->ids` | Type | Set of matching IDs |
 | `:noema.registry/tag->ids` | Tag | Set of matching IDs |
 
 Only the first map keeps the full descriptors. Looking up `:inasisi.garden/travel` uses the key index to get the UUID, then uses that UUID to get the Garden. Looking up a UUID goes straight to the entity map.
+
+If several types use the same key, supply the type as in `(reg/entity demo/extended :inasisi.type/garden :inasisi.garden/travel)`. A key-only lookup raises an ambiguity error with the candidate types and IDs. The [demo guide](../demo/README.md#same-key-different-types) shows how to reproduce this. A function implementation is always resolved in the execution-function scope.
 
 `register` returns a new registry. Both values remain available.
 
@@ -175,7 +179,7 @@ At the bottom of the file, `(comment …)` holds forms you can evaluate individu
 (reg/tagged demo/extended :domain/resources)
 
 ;; Examine the key index directly.
-(get-in demo/extended [:noema.registry/key->id :inasisi.garden/travel])
+(get-in demo/extended [:noema.registry/key->type->ids :inasisi.garden/travel :inasisi.type/garden])
 
 ;; A duplicate registration fails without modifying either registry.
 (try

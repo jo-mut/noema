@@ -8,7 +8,7 @@
   ([id arg]
    (exec (reg/current) id arg))
   ([registry id arg]
-   (let [e (reg/entity registry id)
+   (let [e (reg/entity registry :noema.type/execution-function id)
          _ (when-not e
              (throw (ex-info (str "unknown entity " id)
                              {:noema.exec/ref id})))
