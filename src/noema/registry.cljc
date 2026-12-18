@@ -1,20 +1,20 @@
-(ns graffedia.registry
+(ns noema.registry
   "Entity maps + tag index. Portable load merge; Var attach is host-supplied."
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.spec.alpha :as s]
             #?(:clj [clojure.java.io :as io])
-            [graffedia.specs]))
+            [noema.specs]))
 
 (defonce ^:private *registry
-  (atom {:graffedia.registry/entities {}
-         :graffedia.registry/tag->ids {}}))
+  (atom {:noema.registry/entities {}
+         :noema.registry/tag->ids {}}))
 
 (defn reset-registry!
   "Test helper — clear the global registry."
   []
-  (reset! *registry {:graffedia.registry/entities {}
-                     :graffedia.registry/tag->ids {}}))
+  (reset! *registry {:noema.registry/entities {}
+                     :noema.registry/tag->ids {}}))
 
 (defn- index-tags
   [entities]
@@ -22,16 +22,16 @@
    (fn [acc id e]
      (reduce (fn [a t] (update a t (fnil conj #{}) id))
              acc
-             (:graffedia.entity/tags e)))
+             (:noema.entity/tags e)))
    {}
    entities))
 
 (defn- validate-entity!
   [e]
-  (when-not (s/valid? :graffedia/entity e)
-    (throw (ex-info "invalid graffedia entity"
-                    {:graffedia.check/explain (s/explain-data :graffedia/entity e)
-                     :graffedia.entity/id (:graffedia.entity/id e)})))
+  (when-not (s/valid? :noema/entity e)
+    (throw (ex-info "invalid noema entity"
+                    {:noema.check/explain (s/explain-data :noema/entity e)
+                     :noema.entity/id (:noema.entity/id e)})))
   e)
 
 (defn entities->registry
@@ -40,11 +40,11 @@
   (let [entities (into {}
                        (map (fn [e]
                               (let [e (validate-entity! e)
-                                    id (:graffedia.entity/id e)]
+                                    id (:noema.entity/id e)]
                                 [id e])))
                        entity-seq)]
-    {:graffedia.registry/entities entities
-     :graffedia.registry/tag->ids (index-tags entities)}))
+    {:noema.registry/entities entities
+     :noema.registry/tag->ids (index-tags entities)}))
 
 (defn read-edn-entities
   "Read a classpath-or-file EDN resource that is a vector of entity maps."
@@ -64,7 +64,7 @@
   ([registry id->impl]
    (attach-impls registry id->impl true))
   ([registry id->impl require-complete?]
-   (let [entities (:graffedia.registry/entities registry)
+   (let [entities (:noema.registry/entities registry)
          entity-ids (set (keys entities))
          impl-ids (set (keys id->impl))
          missing-impl (when require-complete? (set/difference entity-ids impl-ids))
@@ -75,19 +75,19 @@
        (throw (ex-info "impls with no entity" {:orphan orphan-impl})))
      (let [entities' (reduce-kv
                       (fn [m id impl]
-                        (update m id assoc :graffedia.entity/impl impl))
+                        (update m id assoc :noema.entity/impl impl))
                       entities
                       id->impl)]
        (assoc registry
-              :graffedia.registry/entities entities'
-              :graffedia.registry/tag->ids (index-tags entities'))))))
+              :noema.registry/entities entities'
+              :noema.registry/tag->ids (index-tags entities'))))))
 
 (defn merge-registries
   "Disjoint-ish union: later entity id wins; tag indexes rebuilt."
   [& regs]
-  (let [entities (apply merge (map :graffedia.registry/entities regs))]
-    {:graffedia.registry/entities entities
-     :graffedia.registry/tag->ids (index-tags entities)}))
+  (let [entities (apply merge (map :noema.registry/entities regs))]
+    {:noema.registry/entities entities
+     :noema.registry/tag->ids (index-tags entities)}))
 
 (defn install!
   [registry]
@@ -99,23 +99,23 @@
 (defn entity
   ([id] (entity (current) id))
   ([registry id]
-   (get-in registry [:graffedia.registry/entities id])))
+   (get-in registry [:noema.registry/entities id])))
 
 (defn tagged
   ([tag] (tagged (current) tag))
   ([registry tag]
-   (let [ids (get-in registry [:graffedia.registry/tag->ids tag] #{})]
+   (let [ids (get-in registry [:noema.registry/tag->ids tag] #{})]
      (mapv #(entity registry %) ids))))
 
 #?(:clj
    (defn- ns-source-vars
-     "Return map of entity-id → Var for vars in `ns-sym` with :graffedia.source/id."
+     "Return map of entity-id → Var for vars in `ns-sym` with :noema.source/id."
      [ns-sym]
      (require ns-sym)
      (let [ns-obj (find-ns ns-sym)]
        (into {}
              (keep (fn [^clojure.lang.Var v]
-                     (when-let [id (:graffedia.source/id (meta v))]
+                     (when-let [id (:noema.source/id (meta v))]
                        [id v])))
              (vals (ns-publics ns-obj))))))
 
@@ -126,8 +126,8 @@
 
 #?(:clj
    (defn load!
-     "Read EDN paths (classpath or file), collect :graffedia.source/id vars from
-     namespaces, attach Vars as :graffedia.entity/impl, install global registry."
+     "Read EDN paths (classpath or file), collect :noema.source/id vars from
+     namespaces, attach Vars as :noema.entity/impl, install global registry."
      [edn-paths ns-syms]
      (let [entities (mapcat read-edn-entities edn-paths)
            reg (entities->registry entities)

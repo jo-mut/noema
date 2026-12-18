@@ -1,9 +1,9 @@
-(ns graffedia.check
-  "Static checker: EDN entities + source forms with :graffedia.source/id (no eval)."
+(ns noema.check
+  "Static checker: EDN entities + source forms with :noema.source/id (no eval)."
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.spec.alpha :as s]
-            [graffedia.specs]
+            [noema.specs]
             #?(:clj [clojure.java.io :as io])))
 
 (defn- slurp-path
@@ -22,28 +22,28 @@
 (defn- entity-results
   [data path]
   (if-not (vector? data)
-    [{:graffedia.check/error :bad-edn-shape :path path}]
+    [{:noema.check/error :bad-edn-shape :path path}]
     (into []
           (map-indexed
            (fn [i e]
-             (if (s/valid? :graffedia/entity e)
-               {:ok true :id (:graffedia.entity/id e) :entity e}
-               {:graffedia.check/error :invalid-entity
+             (if (s/valid? :noema/entity e)
+               {:ok true :id (:noema.entity/id e) :entity e}
+               {:noema.check/error :invalid-entity
                 :path path
                 :index i
-                :explain (s/explain-data :graffedia/entity e)
+                :explain (s/explain-data :noema/entity e)
                 :entity e})))
           data)))
 
 (defn- form->source-id
-  "Extract :graffedia.source/id from a defn form.
+  "Extract :noema.source/id from a defn form.
   Reader meta `^{…}` on the name lands on the symbol's metadata."
   [form]
   (when (and (seq? form) ('#{defn defn-} (first form)))
     (let [name-sym (first (filter symbol? (rest form)))]
-      (or (:graffedia.source/id (meta name-sym))
+      (or (:noema.source/id (meta name-sym))
           (when-let [attr (first (filter map? (rest form)))]
-            (:graffedia.source/id attr))))))
+            (:noema.source/id attr))))))
 
 (defn- read-forms
   [path]
@@ -67,14 +67,14 @@
         (read-forms path)))
 
 (defn expand-deps
-  "Transitive closure of :graffedia.entity/deps starting from `root-id`.
+  "Transitive closure of :noema.entity/deps starting from `root-id`.
 
   This is the declared dependency expansion you need to understand before
   evaluation — every entity that must exist for `root-id`'s closure to be
   complete. It does **not** mean those deps are auto-invoked; `exec` still
   only runs what the impl (or caller) explicitly `(exec …)`s.
 
-  Returns {:graffedia.check/direct … :graffedia.check/expanded … :graffedia.check/missing …}
+  Returns {:noema.check/direct … :noema.check/expanded … :noema.check/missing …}
   where `missing` are ids referenced in the closure but absent from `id->deps`."
   [id->deps root-id]
   (let [direct (set (get id->deps root-id #{}))]
@@ -85,9 +85,9 @@
               missing (into #{}
                             (filter #(not (contains? id->deps %)))
                             expanded)]
-          {:graffedia.check/direct direct
-           :graffedia.check/expanded expanded
-           :graffedia.check/missing missing})
+          {:noema.check/direct direct
+           :noema.check/expanded expanded
+           :noema.check/missing missing})
         (let [id (first front)
               front (disj front id)]
           (if (contains? seen id)
@@ -103,12 +103,12 @@
   [entities]
   (let [id->deps (into {}
                        (map (fn [e]
-                              [(:graffedia.entity/id e)
-                               (set (:graffedia.entity/deps e))]))
+                              [(:noema.entity/id e)
+                               (set (:noema.entity/deps e))]))
                        entities)]
     (into (sorted-map)
           (map (fn [e]
-                 (let [id (:graffedia.entity/id e)]
+                 (let [id (:noema.entity/id e)]
                    [id (expand-deps id->deps id)])))
           entities)))
 
@@ -118,48 +118,48 @@
   `source-paths` may be empty — then source matching is skipped."
   [edn-paths source-paths]
   (let [edn-results (mapcat (fn [p] (entity-results (read-edn p) p)) edn-paths)
-        errors (filterv :graffedia.check/error edn-results)
+        errors (filterv :noema.check/error edn-results)
         entities (into [] (comp (filter :ok) (map :entity)) edn-results)
-        edn-ids (into #{} (map :graffedia.entity/id) entities)
+        edn-ids (into #{} (map :noema.entity/id) entities)
         src (mapcat source-ids-in-file source-paths)
         src-ids (into #{} (map :id) src)
         missing-src (when (seq source-paths) (set/difference edn-ids src-ids))
         orphan-src (when (seq source-paths) (set/difference src-ids edn-ids))
         dup-edn (->> entities
-                     (map :graffedia.entity/id)
+                     (map :noema.entity/id)
                      frequencies
                      (filter (fn [[_ n]] (> n 1)))
                      (map first)
                      set)
         expansions (dep-expansions entities)
         missing-deps (into {}
-                           (keep (fn [[id {:graffedia.check/keys [missing]}]]
+                           (keep (fn [[id {:noema.check/keys [missing]}]]
                                    (when (seq missing) [id missing])))
                            expansions)
         errors (cond-> errors
                  (seq missing-src)
-                 (conj {:graffedia.check/error :entity-without-source
+                 (conj {:noema.check/error :entity-without-source
                         :ids missing-src})
                  (seq orphan-src)
-                 (conj {:graffedia.check/error :source-without-entity
+                 (conj {:noema.check/error :source-without-entity
                         :ids orphan-src})
                  (seq dup-edn)
-                 (conj {:graffedia.check/error :duplicate-entity-ids
+                 (conj {:noema.check/error :duplicate-entity-ids
                         :ids dup-edn})
                  (seq missing-deps)
-                 (conj {:graffedia.check/error :missing-deps
-                        :graffedia.check/by-entity missing-deps}))
+                 (conj {:noema.check/error :missing-deps
+                        :noema.check/by-entity missing-deps}))
         ;; Each entity carries its dep expansion inline — the "fully expanded
         ;; registry" view for humans and tooling (still not auto-exec).
         expanded-entities
         (mapv (fn [e]
-                (merge e (get expansions (:graffedia.entity/id e)
-                              {:graffedia.check/direct #{}
-                               :graffedia.check/expanded #{}
-                               :graffedia.check/missing #{}})))
+                (merge e (get expansions (:noema.entity/id e)
+                              {:noema.check/direct #{}
+                               :noema.check/expanded #{}
+                               :noema.check/missing #{}})))
               entities)]
-    {:graffedia.check/entities expanded-entities
-     :graffedia.check/sources (vec src)
-     :graffedia.check/dep-expansion expansions
-     :graffedia.check/errors errors}))
+    {:noema.check/entities expanded-entities
+     :noema.check/sources (vec src)
+     :noema.check/dep-expansion expansions
+     :noema.check/errors errors}))
 

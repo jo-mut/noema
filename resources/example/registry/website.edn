@@ -1,7 +1,7 @@
-[{:graffedia.entity/id       :fn.website/lookup-brandfetch
-  :graffedia.entity/type     :graffedia.type/execution-function
-  :graffedia.entity/tags     #{:domain/websites :action/query :services/brandfetch}
-  :graffedia.entity/docs     "Example entity for docs — not wired to a real Brandfetch client."
-  :graffedia.entity/context  [:accounts-by-email.spec/domain]
-  :graffedia.entity/response [:website/website]
-  :graffedia.entity/deps     #{:fn.brandfetch/get-brand}}]
+[{:noema.entity/id       :fn.website/lookup-brandfetch
+  :noema.entity/type     :noema.type/execution-function
+  :noema.entity/tags     #{:domain/websites :action/query :services/brandfetch}
+  :noema.entity/docs     "Example entity for docs — not wired to a real Brandfetch client."
+  :noema.entity/context  [:accounts-by-email.spec/domain]
+  :noema.entity/response [:website/website]
+  :noema.entity/deps     #{:fn.brandfetch/get-brand}}]

@@ -1,17 +1,17 @@
-(ns graffedia.topo
+(ns noema.topo
   "DAG check + topological order on a projected :depends-on subgraph."
-  (:require [graffedia.graph :as graph]
-            [graffedia.query :as q]))
+  (:require [noema.graph :as graph]
+            [noema.query :as q]))
 
 (defn depends-on-graph
   [g]
-  (graph/project g #{:graffedia.edge.label/depends-on}))
+  (graph/project g #{:noema.edge.label/depends-on}))
 
 (defn- fn-vertices
   [g]
   (into #{}
-        (filter #(= :graffedia.vertex.kind/fn (first %)))
-        (keys (:graffedia.graph/vertices g))))
+        (filter #(= :noema.vertex.kind/fn (first %)))
+        (keys (:noema.graph/vertices g))))
 
 (defn topological-order
   "Kahn topo-sort of fn vertices on :depends-on (dependee before depender).
@@ -21,7 +21,7 @@
   [g]
   (let [g (depends-on-graph g)
         verts (fn-vertices g)
-        label :graffedia.edge.label/depends-on
+        label :noema.edge.label/depends-on
         ;; indegree = number of deps still outstanding (= outbound depends-on count)
         indeg (reduce
                (fn [m v]

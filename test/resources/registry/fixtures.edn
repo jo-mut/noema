@@ -1,15 +1,15 @@
-[{:graffedia.entity/id       :fn.demo/greet
-  :graffedia.entity/type     :graffedia.type/execution-function
-  :graffedia.entity/tags     #{:demo/hello :action/query}
-  :graffedia.entity/docs     "Greet someone by name."
-  :graffedia.entity/context  [:demo/name]
-  :graffedia.entity/response [:demo/message]
-  :graffedia.entity/deps     #{:fn.demo/format}}
+[{:noema.entity/id       :fn.demo/greet
+  :noema.entity/type     :noema.type/execution-function
+  :noema.entity/tags     #{:demo/hello :action/query}
+  :noema.entity/docs     "Greet someone by name."
+  :noema.entity/context  [:demo/name]
+  :noema.entity/response [:demo/message]
+  :noema.entity/deps     #{:fn.demo/format}}
 
- {:graffedia.entity/id       :fn.demo/format
-  :graffedia.entity/type     :graffedia.type/execution-function
-  :graffedia.entity/tags     #{:demo/hello :scope/internal}
-  :graffedia.entity/docs     "Format a greeting string."
-  :graffedia.entity/context  [:demo/name]
-  :graffedia.entity/response [:demo/message]
-  :graffedia.entity/deps     #{}}]
+ {:noema.entity/id       :fn.demo/format
+  :noema.entity/type     :noema.type/execution-function
+  :noema.entity/tags     #{:demo/hello :scope/internal}
+  :noema.entity/docs     "Format a greeting string."
+  :noema.entity/context  [:demo/name]
+  :noema.entity/response [:demo/message]
+  :noema.entity/deps     #{}}]

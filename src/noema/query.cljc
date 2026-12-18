@@ -1,20 +1,20 @@
-(ns graffedia.query
+(ns noema.query
   "Algorithms over G — no side effects."
-  (:require [graffedia.edge :as edge]
-            [graffedia.registry :as reg]))
+  (:require [noema.edge :as edge]
+            [noema.registry :as reg]))
 
 (defn producers-of
   "Fn entity ids that :produces data key k."
   [g k]
   (let [dv (edge/data-vertex k)
-        froms (get-in g [:graffedia.graph/in dv :graffedia.edge.label/produces] #{})]
+        froms (get-in g [:noema.graph/in dv :noema.edge.label/produces] #{})]
     (into #{} (map second) froms)))
 
 (defn consumers-of
   "Fn entity ids that :consumes data key k."
   [g k]
   (let [dv (edge/data-vertex k)
-        froms (get-in g [:graffedia.graph/in dv :graffedia.edge.label/consumes] #{})]
+        froms (get-in g [:noema.graph/in dv :noema.edge.label/consumes] #{})]
     (into #{} (map second) froms)))
 
 (defn tagged
@@ -26,11 +26,11 @@
 
 (defn neighbors-out
   [g vid label]
-  (get-in g [:graffedia.graph/out vid label] #{}))
+  (get-in g [:noema.graph/out vid label] #{}))
 
 (defn neighbors-in
   [g vid label]
-  (get-in g [:graffedia.graph/in vid label] #{}))
+  (get-in g [:noema.graph/in vid label] #{}))
 
 (defn- set-difference [a b]
   (reduce disj a b))
@@ -53,9 +53,9 @@
   "Fn entity-ids that depend (transitively, inbound :depends-on) on `entity-id`."
   [g entity-id]
   (let [start (edge/fn-vertex entity-id)
-        verts (reachable g start :graffedia.edge.label/depends-on :in)]
+        verts (reachable g start :noema.edge.label/depends-on :in)]
     (into #{}
-          (comp (filter #(= :graffedia.vertex.kind/fn (first %)))
+          (comp (filter #(= :noema.vertex.kind/fn (first %)))
                 (map second)
                 (remove #{entity-id}))
           verts)))

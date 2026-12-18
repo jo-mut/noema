@@ -1,39 +1,39 @@
-# graffedia
+# noema
 
-Small Atlas-like semantic runtime: name functions as entities, declare them in EDN, attach impls via `^{:graffedia.source/id …}` on `defn`, invoke with `(exec id arg)`, and project declarations into a typed property multigraph `G = (V, E, λ)`.
+Small Atlas-like semantic runtime: name functions as entities, declare them in EDN, attach impls via `^{:noema.source/id …}` on `defn`, invoke with `(exec id arg)`, and project declarations into a typed property multigraph `G = (V, E, λ)`.
 
 ## Quick shape
 
 ```clojure
 ;; EDN — vector of entity maps
-[{:graffedia.entity/id       :fn.demo/greet
-  :graffedia.entity/type     :graffedia.type/execution-function
-  :graffedia.entity/tags     #{:demo/hello}
-  :graffedia.entity/docs     "Greet someone."
-  :graffedia.entity/context  [:demo/name]
-  :graffedia.entity/response [:demo/message]
-  :graffedia.entity/deps     #{}}]
+[{:noema.entity/id       :fn.demo/greet
+  :noema.entity/type     :noema.type/execution-function
+  :noema.entity/tags     #{:demo/hello}
+  :noema.entity/docs     "Greet someone."
+  :noema.entity/context  [:demo/name]
+  :noema.entity/response [:demo/message]
+  :noema.entity/deps     #{}}]
 
 ;; impl
-(defn ^{:graffedia.source/id :fn.demo/greet}
+(defn ^{:noema.source/id :fn.demo/greet}
   greet
   [{:keys [demo/name]}]
   {:demo/message (str "hello, " name)})
 
-(graffedia.registry/load! ["…/fixtures.edn"] '[my.ns])
-(graffedia.exec/exec :fn.demo/greet {:demo/name "Ada"})
+(noema.registry/load! ["…/fixtures.edn"] '[my.ns])
+(noema.exec/exec :fn.demo/greet {:demo/name "Ada"})
 ```
 
 ## Public surface (v1)
 
 | Fn | Role |
 |----|------|
-| `graffedia.registry/load!` | EDN + source/id vars → registry |
-| `graffedia.graph/build-graph` | registry → property multigraph |
-| `graffedia.registry/entity` / `tagged` | lookup |
-| `graffedia.exec/exec` | named invoke (CLJ) |
-| `graffedia.rules/apply-rules!` | categorical select + when/then |
-| `graffedia.check/check-paths` | static check (bb / JVM) |
+| `noema.registry/load!` | EDN + source/id vars → registry |
+| `noema.graph/build-graph` | registry → property multigraph |
+| `noema.registry/entity` / `tagged` | lookup |
+| `noema.exec/exec` | named invoke (CLJ) |
+| `noema.rules/apply-rules!` | categorical select + when/then |
+| `noema.check/check-paths` | static check (bb / JVM) |
 
 `run-graph` is experimental / opt-in (not required for named `exec`).
 
@@ -45,7 +45,7 @@ Print-driven walkthrough of load → graph → exec → with-redefs → inject �
 clojure -M:demo
 ```
 
-Source: [`dev/graffedia/runtime_demo.clj`](dev/graffedia/runtime_demo.clj).
+Source: [`dev/noema/runtime_demo.clj`](dev/noema/runtime_demo.clj).
 
 ## Develop
 
@@ -54,4 +54,4 @@ clojure -M:test
 bb check
 ```
 
-No Integrant in core. Keyword root: `graffedia.*`.
+No Integrant in core. Keyword root: `noema.*`.

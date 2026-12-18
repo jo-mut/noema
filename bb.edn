@@ -1,14 +1,14 @@
 {:paths ["src" "resources" "test" "test/resources"]
  :tasks
  {check {:doc  "Run static registry check against fixtures"
-         :requires ([graffedia.check :as check])
+         :requires ([noema.check :as check])
          :task (let [report (check/check-paths
                              ["test/resources/registry/fixtures.edn"]
                              [])]
-                 (when (seq (:graffedia.check/errors report))
+                 (when (seq (:noema.check/errors report))
                    (binding [*out* *err*]
                      (println report))
                    (System/exit 1))
-                 (println "ok" (count (:graffedia.check/entities report)) "entities"))}
+                 (println "ok" (count (:noema.check/entities report)) "entities"))}
   test {:doc "Run JVM tests via clojure"
         :task (clojure "-M:test")}}}

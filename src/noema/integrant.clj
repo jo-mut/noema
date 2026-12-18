@@ -1,7 +1,7 @@
-(ns graffedia.integrant
-  "Optional adapter — not required to use graffedia.
+(ns noema.integrant
+  "Optional adapter — not required to use noema.
   Pull selected keys from an Integrant-like system map into an exec arg."
-  (:require [graffedia.registry :as reg]))
+  (:require [noema.registry :as reg]))
 
 (defn arg-from-system
   "Return a map of `keys` taken from `system` (Integrant system or plain map)."
@@ -14,5 +14,5 @@
    (with-system-keys (reg/current) system id arg))
   ([registry system id arg]
    (let [e (reg/entity registry id)
-         ctx (or (:graffedia.entity/context e) [])]
+         ctx (or (:noema.entity/context e) [])]
      (merge (arg-from-system system ctx) arg))))

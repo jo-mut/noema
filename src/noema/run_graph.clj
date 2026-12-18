@@ -1,9 +1,9 @@
-(ns graffedia.run-graph
+(ns noema.run-graph
   "Experimental: induce :depends-on DAG → topo → run many impls.
-  Prefer named `graffedia.exec/exec` for normal calls."
-  (:require [graffedia.edge :as edge]
-            [graffedia.exec :as exec]
-            [graffedia.topo :as topo]))
+  Prefer named `noema.exec/exec` for normal calls."
+  (:require [noema.edge :as edge]
+            [noema.exec :as exec]
+            [noema.topo :as topo]))
 
 (defn run-graph
   "Walk topo order of fn vertices; call each impl with the accumulating arg map.
@@ -13,8 +13,8 @@
     (reduce
      (fn [acc vid]
        (let [id (second vid)
-             e (get-in registry [:graffedia.registry/entities id])]
-         (if (and e (:graffedia.entity/impl e))
+             e (get-in registry [:noema.registry/entities id])]
+         (if (and e (:noema.entity/impl e))
            (merge acc (exec/exec registry id acc))
            acc)))
      arg

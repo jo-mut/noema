@@ -1,35 +1,35 @@
-(ns graffedia.edge
+(ns noema.edge
   "Map-shaped edge helpers. Humans edit entity fields; the graph builder emits edges."
   (:require [clojure.spec.alpha :as s]
-            [graffedia.specs]))
+            [noema.specs]))
 
 (defn edge-key
   "Stable index key derived from label+from+to (not hand-edited)."
-  [{:graffedia.edge/keys [label from to]}]
+  [{:noema.edge/keys [label from to]}]
   [label from to])
 
 (defn make-edge
   ([from to label]
    (make-edge from to label nil))
   ([from to label attrs]
-   (cond-> {:graffedia.edge/from from
-            :graffedia.edge/to to
-            :graffedia.edge/label label}
-     attrs (assoc :graffedia.edge/attrs attrs))))
+   (cond-> {:noema.edge/from from
+            :noema.edge/to to
+            :noema.edge/label label}
+     attrs (assoc :noema.edge/attrs attrs))))
 
 (defn valid-edge?
   [e]
-  (s/valid? :graffedia/edge e))
+  (s/valid? :noema/edge e))
 
 (defn explain-edge
   [e]
-  (s/explain-data :graffedia/edge e))
+  (s/explain-data :noema/edge e))
 
 (defn fn-vertex [entity-id]
-  [:graffedia.vertex.kind/fn entity-id])
+  [:noema.vertex.kind/fn entity-id])
 
 (defn data-vertex [k]
-  [:graffedia.vertex.kind/data k])
+  [:noema.vertex.kind/data k])
 
 (defn tag-vertex [t]
-  [:graffedia.vertex.kind/tag t])
+  [:noema.vertex.kind/tag t])
