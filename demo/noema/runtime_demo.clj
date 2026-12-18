@@ -9,6 +9,7 @@
             [noema.graph :as graph]
             [noema.query :as q]
             [noema.registry :as reg]
+            [noema.registry-demo :as registry-demo]
             [noema.rules :as rules]
             [noema.topo :as topo]
             [noema.demo-impl]))
@@ -27,10 +28,7 @@
   (println))
 
 
-(defn -main
-  [& _]
-  (reg/reset-registry!)
-
+(defn- functions []
   (banner "1. Load — EDN declarations + Vars with :noema.source/id")
   (println "EDN owns the contract (id, tags, context, response, deps).")
   (println "defn owns the impl; metadata links them:")
@@ -96,8 +94,8 @@
       (println "and gains :noema.check/direct|expanded|missing (declared")
       (println "dep closure — not auto-run by exec).")
       (let [report (check/check-paths
-                    ["test/resources/registry/fixtures.edn"]
-                    ["test/noema/demo_impl.clj"])]
+                    ["demo/registry/fixtures.edn"]
+                    ["demo/noema/demo_impl.clj"])]
         (show "check report (errors should be empty)"
               (select-keys report
                            [:noema.check/entities
@@ -114,3 +112,14 @@
     (println "  deps        →  check expansion →  closure ready before call")
     (println))
 
+(defn -main [& [section]]
+  (when-not (contains? #{nil "registry" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|functions]" {:section section})))
+  (when (not= section "functions")
+    (banner "Phase 1 — Registry")
+    (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
+  (when (not= section "registry")
+    (let [previous (reg/current)]
+      (try
+        (functions)
+        (finally (reg/install! previous))))))

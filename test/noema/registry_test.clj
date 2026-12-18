@@ -49,8 +49,8 @@
         (is (= [:fn.demo/greet] @!ids))))
     (testing "static check edn + sources + dep expansion on entities"
       (let [report (check/check-paths
-                    ["test/resources/registry/fixtures.edn"]
-                    ["test/noema/demo_impl.clj"])
+                    ["demo/registry/fixtures.edn"]
+                    ["demo/noema/demo_impl.clj"])
             greet (->> (:noema.check/entities report)
                        (filter #(= :fn.demo/greet (:noema.entity/id %)))
                        first)]

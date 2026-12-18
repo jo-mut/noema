@@ -3,12 +3,12 @@
          org.clojure/spec.alpha    {:mvn/version "0.5.238"}}
 
  :aliases
- {:test {:extra-paths ["test" "test/resources"]
+ {:test {:extra-paths ["test" "demo"]
          :extra-deps  {io.github.cognitect-labs/test-runner
                        {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
          :main-opts   ["-m" "cognitect.test-runner"]
          :exec-fn     cognitect.test-runner.api/test}
-  :repl {:extra-paths ["test" "test/resources" "dev"]}
-  :demo {:extra-paths ["test" "test/resources" "dev"]
+  :repl {:extra-paths ["test" "demo"]}
+  :demo {:extra-paths ["demo"]
          :main-opts   ["-m" "noema.runtime-demo"]}}}
 

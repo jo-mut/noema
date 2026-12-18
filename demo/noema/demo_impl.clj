@@ -1,5 +1,5 @@
 (ns noema.demo-impl
-  "Fixture impls for registry/exec tests."
+  "Greeting functions shared by the runtime walkthrough and tests."
   (:require [noema.exec :as exec]))
 
 (defn ^{:noema.source/id :fn.demo/format}

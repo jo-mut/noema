@@ -48,7 +48,7 @@
                    :noema.entity/deps #{:fn.demo/greet}}]]
     (try
       (spit f (pr-str entities))
-      (let [report (check/check-paths [path] ["test/noema/demo_impl.clj"])]
+      (let [report (check/check-paths [path] ["demo/noema/demo_impl.clj"])]
         (is (empty? (:noema.check/errors report)))
         (is (= #{id} (get-in report [:noema.check/dep-expansion :fn.demo/format
                                      :noema.check/direct]))))

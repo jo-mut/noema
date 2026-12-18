@@ -74,15 +74,10 @@ function-only registry with keyword IDs.
 
 `run-graph` is experimental / opt-in (not required for named `exec`).
 
-## Runtime demo
+## Demo
 
-Print-driven walkthrough of load → graph → exec → with-redefs → inject → rules → check:
-
-```bash
-clojure -M:demo
-```
-
-Source: [`dev/noema/runtime_demo.clj`](dev/noema/runtime_demo.clj).
+Run `clojure -M:demo` from the project root. The [demo guide](demo/README.md)
+shows how to explore the registry in a REPL or run either walkthrough on its own.
 
 ## Develop
 
