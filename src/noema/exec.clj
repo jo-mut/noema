@@ -1,30 +1,37 @@
 (ns noema.exec
-  "Named invoke — CLJ only. Holds Vars so with-redefs still works."
+  "Invoke entities using trusted type definitions from the selected registry."
   (:require [noema.registry :as reg]))
 
-;; Nested two-argument calls stay in the registry chosen by the outer caller.
+;; Nested calls inherit the registry selected by the outer caller.
 (def ^:dynamic ^:private *registry* nil)
 
+(defn invoke
+  "Resolve a typed key or UUID and call the type's (invoke entity arg)."
+  ([type ref arg]
+   (invoke (or *registry* (reg/current)) type ref arg))
+  ([registry type ref arg]
+   (let [definition (get-in registry [:types type])
+         entity (reg/entity registry type ref)
+         handler (:invoke definition)
+         context {:type type :ref ref}]
+     (when-not definition
+       (throw (ex-info "unregistered entity type" (assoc context :error :unregistered-type))))
+     (when-not entity
+       (throw (ex-info "unknown entity" (assoc context :error :unknown-entity))))
+     (when-not handler
+       (throw (ex-info "entity type has no invocation" (assoc context :error :not-invocable))))
+     (binding [*registry* registry]
+       (try
+         ;; Apply a test override only to the exact function reference requested.
+         (let [override (when (= type :execution-function) (get-in arg [:inject ref]))]
+           (handler (cond-> entity override (assoc :impl override)) arg))
+         (catch clojure.lang.ExceptionInfo ex (throw ex))
+         (catch Exception ex
+           (throw (ex-info "entity invocation failed"
+                           (assoc context :error :invocation-failed :id (:id entity))
+                           ex))))))))
+
 (defn exec
-  "Invoke entity `id` with one arg map. Optional test inject:
-  `(get-in arg [:noema.exec/inject id])` overrides the impl."
-  ([id arg]
-   (exec (or *registry* (reg/current)) id arg))
-  ([registry id arg]
-   (let [e (reg/entity registry :noema.type/execution-function id)
-         _ (when-not e
-             (throw (ex-info (str "unknown entity " id)
-                             {:noema.exec/ref id})))
-         injected (get-in arg [:noema.exec/inject id])
-         impl (or injected (:noema.entity/impl e))
-         _ (when-not impl
-             (throw (ex-info (str "no impl for " id)
-                             {:noema.exec/ref id})))]
-     (try
-       (binding [*registry* registry]
-         (impl arg))
-       (catch Exception ex
-         (throw (ex-info (str "exec failed for " id)
-                         {:noema.exec/ref id
-                          :noema.exec/cause ex}
-                         ex)))))))
+  "Invoke an execution function. Optional :inject overrides are for trusted tests."
+  ([ref arg] (invoke :execution-function ref arg))
+  ([registry ref arg] (invoke registry :execution-function ref arg)))

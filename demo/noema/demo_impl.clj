@@ -2,12 +2,12 @@
   "Greeting functions shared by the runtime walkthrough and tests."
   (:require [noema.exec :as exec]))
 
-(defn ^{:noema.source/id :fn.demo/format}
+(defn ^{:id :format}
   format-greeting
-  [{:keys [demo/name]}]
-  {:demo/message (str "hello, " name)})
+  [{:keys [name]}]
+  {:message (str "hello, " name)})
 
-(defn ^{:noema.source/id :fn.demo/greet}
+(defn ^{:id :greet}
   greet
   [arg]
-  (exec/exec :fn.demo/format arg))
+  (exec/exec :format arg))

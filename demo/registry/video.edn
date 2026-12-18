@@ -1,10 +1,10 @@
-[#:noema.entity{:key :read
-                :type :noema.type/execution-function
-                :docs "Read video content."
-                :context [:resource]
-                :response [:video]}
+[{:key :read
+  :type :execution-function
+  :docs "Read video content."
+  :context [:resource]
+  :response [:video]}
 
- {:noema.entity/key :resources
-  :noema.entity/type :inasisi.type/acton
+ {:key :resources
+  :type :acton
   :activities #{:read-resource}
   :behavior {:handler :read}}]

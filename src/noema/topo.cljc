@@ -5,13 +5,13 @@
 
 (defn depends-on-graph
   [g]
-  (graph/project g #{:noema.edge.label/depends-on}))
+  (graph/project g #{:depends-on}))
 
 (defn- fn-vertices
   [g]
   (into #{}
-        (filter #(= :noema.vertex.kind/fn (first %)))
-        (keys (:noema.graph/vertices g))))
+        (filter #(= :fn (first %)))
+        (keys (:vertices g))))
 
 (defn topological-order
   "Kahn topo-sort of fn vertices on :depends-on (dependee before depender).
@@ -21,7 +21,7 @@
   [g]
   (let [g (depends-on-graph g)
         verts (fn-vertices g)
-        label :noema.edge.label/depends-on
+        label :depends-on
         ;; indegree = number of deps still outstanding (= outbound depends-on count)
         indeg (reduce
                (fn [m v]

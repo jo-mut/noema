@@ -1,97 +1,67 @@
 (ns noema.specs
-  "clojure.spec for noema entity/edge/vertex/registry shapes."
+  "Spec names are internal. All data maps use unqualified keys."
   (:require [clojure.spec.alpha :as s]))
 
-;; --- vertex ids ------------------------------------------------------------
+;; Entities use UUIDs for identity and simple keywords for local references.
+(s/def ::id uuid?)
+(s/def ::key simple-keyword?)
+(s/def ::type simple-keyword?)
+(s/def ::tags (s/coll-of simple-keyword? :kind set?))
+(s/def ::docs string?)
+(s/def ::context (s/coll-of simple-keyword? :kind vector?))
+(s/def ::response (s/coll-of simple-keyword? :kind vector?))
+(s/def ::ref-id (some-fn simple-keyword? uuid?))
+(s/def ::deps (s/coll-of ::ref-id :kind set?))
 
-(s/def :noema.vertex.kind/fn #{:noema.vertex.kind/fn})
-(s/def :noema.vertex.kind/data #{:noema.vertex.kind/data})
-(s/def :noema.vertex.kind/tag #{:noema.vertex.kind/tag})
+(s/def ::entity
+  (s/and (s/keys :req-un [::id ::type]
+                 :opt-un [::key ::tags ::docs])
+         #(every? simple-keyword? (keys %))))
 
-(s/def :noema.vertex/id
-  (s/and (s/tuple #{:noema.vertex.kind/fn
-                    :noema.vertex.kind/data
-                    :noema.vertex.kind/tag}
-                  (some-fn keyword? uuid?))
-         (fn [[kind id]] (or (= kind :noema.vertex.kind/fn) (keyword? id)))))
+(s/def ::execution-function (s/keys :opt-un [::context ::response ::deps]))
 
-;; --- entity ----------------------------------------------------------------
+(defn- function? [value]
+  (or (fn? value)
+      #?(:clj (and (var? value) (bound? value) (fn? @value) (not (:macro (meta value))))
+         :cljs false)))
 
-(s/def :noema.entity/id (some-fn uuid? keyword?))
-(s/def :noema.entity/key keyword?)
-(s/def :noema.entity/type keyword?)
-(s/def :noema.entity/tags (s/coll-of keyword? :kind set?))
-(s/def :noema.entity/docs string?)
-(s/def :noema.entity/context (s/coll-of keyword? :kind vector?))
-(s/def :noema.entity/response (s/coll-of keyword? :kind vector?))
-(s/def :noema.entity/deps (s/coll-of :noema.entity/id :kind set?))
-;; Var on JVM; leave open for host-specific checks
-(s/def :noema.entity/impl any?)
+(s/def ::schema (some-fn function? s/spec?))
+(s/def ::invoke function?)
+(s/def ::type-definition
+  (s/and (s/keys :req-un [::key] :opt-un [::schema ::invoke])
+         #(every? simple-keyword? (keys %))))
+(s/def ::types (s/map-of ::key ::type-definition))
 
-(s/def :noema/entity
-  (s/and
-   (s/keys :req [:noema.entity/id :noema.entity/type]
-           :opt [:noema.entity/key
-                 :noema.entity/tags
-                 :noema.entity/docs
-                 :noema.entity/context
-                 :noema.entity/response
-                 :noema.entity/deps
-                 :noema.entity/impl])
-   (fn [{:noema.entity/keys [id type]}]
-     (or (uuid? id) (= type :noema.type/execution-function)))))
+(s/def ::entities (s/map-of ::id ::entity))
+(s/def ::ids (s/coll-of ::id :kind set?))
+(s/def ::tag->ids (s/map-of simple-keyword? ::ids))
+(s/def ::type->ids (s/map-of ::type ::ids))
+(s/def ::key->type->ids (s/map-of ::key ::type->ids))
 
-;; --- edge ------------------------------------------------------------------
+(s/def ::registry
+  (s/keys :req-un [::types ::entities ::tag->ids ::type->ids ::key->type->ids]))
 
-(s/def :noema.edge.label/depends-on #{:noema.edge.label/depends-on})
-(s/def :noema.edge.label/consumes #{:noema.edge.label/consumes})
-(s/def :noema.edge.label/produces #{:noema.edge.label/produces})
-(s/def :noema.edge.label/tagged #{:noema.edge.label/tagged})
+;; A dependency may still refer to a missing function by key.
+(s/def ::vertex-id
+  (s/and (s/tuple #{:fn :data :tag} ::ref-id)
+         (fn [[kind id]] (or (= kind :fn) (simple-keyword? id)))))
 
-(s/def :noema.edge/label
-  #{:noema.edge.label/depends-on
-    :noema.edge.label/consumes
-    :noema.edge.label/produces
-    :noema.edge.label/tagged})
+(s/def ::label #{:depends-on :consumes :produces :tagged})
+(s/def ::from ::vertex-id)
+(s/def ::to ::vertex-id)
+(s/def ::attrs map?)
+(s/def ::edge
+  (s/keys :req-un [::from ::to ::label] :opt-un [::attrs]))
 
-(s/def :noema.edge/from :noema.vertex/id)
-(s/def :noema.edge/to :noema.vertex/id)
-(s/def :noema.edge/attrs map?)
+(s/def ::vertices (s/map-of ::vertex-id map?))
+(s/def ::edges (s/map-of any? ::edge))
+(s/def ::out map?)
+(s/def ::in map?)
+(s/def ::graph
+  (s/keys :req-un [::vertices ::edges ::out ::in]))
 
-(s/def :noema/edge
-  (s/keys :req [:noema.edge/from
-                :noema.edge/to
-                :noema.edge/label]
-          :opt [:noema.edge/attrs]))
-
-;; --- registry / graph bags -------------------------------------------------
-
-(s/def :noema.registry/entities
-  (s/map-of :noema.entity/id :noema/entity))
-
-(s/def :noema.registry/tag->ids
-  (s/map-of keyword? (s/coll-of :noema.entity/id :kind set?)))
-
-(s/def :noema.registry/type->ids
-  (s/map-of :noema.entity/type (s/coll-of :noema.entity/id :kind set?)))
-
-(s/def :noema.registry/key->type->ids
-  (s/map-of :noema.entity/key :noema.registry/type->ids))
-
-(s/def :noema/registry
-  (s/keys :req [:noema.registry/entities
-                :noema.registry/tag->ids
-                :noema.registry/type->ids
-                :noema.registry/key->type->ids]))
-
-(s/def :noema.graph/vertices
-  (s/map-of :noema.vertex/id map?))
-
-(s/def :noema.graph/edges
-  (s/map-of any? :noema/edge))
-
-(s/def :noema/graph
-  (s/keys :req [:noema.graph/vertices
-                :noema.graph/edges
-                :noema.graph/out
-                :noema.graph/in]))
+(defn explain
+  "Return validation problems without leaking internal spec names into data maps."
+  [spec value]
+  (when-let [problems (::s/problems (s/explain-data spec value))]
+    (mapv #(select-keys % [:in :pred :val :reason]) problems)))

@@ -15,10 +15,10 @@ local registry, run `clojure -M:repl` from the project root and evaluate
 (def registry (reg/entities->registry
                (reg/read-edn-entities "registry/entities.edn")))
 
-(reg/entity registry :inasisi.activity.resource/read)
+(reg/entity registry :read)
 (reg/entity registry "236ef283-ab96-420e-920c-76cae907b640")
-(reg/of-type registry :inasisi.type/activity)
-(reg/tagged registry :domain/resources)
+(reg/of-type registry :activity)
+(reg/tagged registry :resources)
 ```
 
 `read-edn-entities` accepts a classpath resource or file path. Copying the
@@ -27,15 +27,19 @@ functions must supply compatible implementations.
 
 ## Let Noema assign IDs
 
-A developer can write a local key and a type in EDN and use the same key
-in Clojure Var metadata. `#:noema.entity` qualifies the map fields. The
-value `:read` stays local.
+Use plain keywords for field names and local values. In EDN, `:key` is a
+name scoped to a type and registry. The optional `:id` is a UUID. On a
+Clojure Var, `:id` tells Noema which function to bind by local key or UUID.
 
 ```clojure
 (def declarations
-  [#:noema.entity{:key :read
-                  :type :noema.type/execution-function
-                  :docs "Read video content."}])
+  [{:key :read
+    :type :execution-function
+    :docs "Read video content."}])
+
+(defn ^{:id :read :impl :video :version "1.0.0"} read-video
+  [{:keys [resource]}]
+  (select-keys resource [:video]))
 
 (def published (reg/publish! declarations "published/video.edn"))
 (reg/resolve-id published :read)  ;; generated UUID
@@ -48,8 +52,8 @@ the IDs for matching types and keys even when order, docs or code change.
 Publishers can use different output files for independent identities.
 
 - A fresh file starts fresh identities. Removing a declaration from a
-  publication removes its saved ID. Supply the original `:noema.entity/id`
-  to keep it through a rename or restore it later.
+  publication removes its saved ID. Supply the original `:id` to keep it
+  through a rename or restore it later.
 - An explicit UUID or full UUID string is accepted. A conflicting ID for an
   existing type and key fails before the published file is replaced.
 - `register` and `entities->registry` assign missing IDs in memory. Loading
@@ -63,7 +67,7 @@ Publishers can use different output files for independent identities.
 Keys are unique per type within a set of declarations. An Activity and a
 Tool can both use `:read`. Use `(reg/entity registry :activity :read)` to
 choose the Activity. A missing match returns nil. Registration rejects
-duplicate IDs and keys that collide with legacy keyword IDs.
+duplicate UUIDs and duplicate keys within a type.
 
 Resolve local handler names and attach implementations before combining
 independent registries with `reg/merge-registries`. The last descriptor for
@@ -91,39 +95,84 @@ You can also pass the registry returned by `publish!` to `bind-sources`.
 These operations return local values. Use `load!` when you want to install
 the completed registry globally.
 
-Each file must contain one EDN vector. An embedded `:noema.entity/impl`
+Each file must contain one EDN vector. An embedded `:impl`
 is rejected. The host chooses trusted namespaces explicitly. Binding
 requires one public function Var per execution function and rejects
-duplicate or unmatched implementations. Optional `:noema.source/impl` and
-`:noema.source/version` metadata describe the implementation. You can
-inspect them on the Var or in the static checker's `:noema.check/sources`.
+duplicate or unmatched implementations. Optional `:impl` and
+`:version` metadata describe the implementation. You can
+inspect them on the Var or in the static checker's `:sources`.
+
+## Register and invoke entity types
+
+The application supplies type definitions in trusted Clojure code. The
+registry checks the schema against every matching descriptor already
+loaded and against each later registration. A schema is a predicate on the
+normalized descriptor or a compiled Clojure spec. Both `:schema` and
+`:invoke` are optional.
+
+```clojure
+(require '[noema.registry :as reg]
+         '[noema.exec :as exec]
+         '[noema.check :as check]
+         '[noema.types-demo :as demo])
+
+(def local
+  (-> (reg/load-registry ["registry/activities.edn" "registry/video.edn"])
+      (reg/register-type {:key :activity :schema demo/valid-activity?})
+      (reg/register-type {:key :acton :schema demo/valid-acton?
+                          :invoke demo/invoke-acton})
+      (reg/bind-sources '[noema.video])))
+
+(exec/invoke local :acton :resources
+             {:activity :read-resource :resource {:video "clip.mp4"}})
+;; => {:video "clip.mp4"}
+```
+
+`invoke` resolves a key or UUID within the requested type, then calls the
+registered function with the entity and request. The Activity is available
+through `(reg/entity local :activity :read-resource)`. Invoking it raises
+`:not-invocable`. Entities with unregistered types can be inspected and
+receive the common field checks. Calling one raises `:unregistered-type`.
+
+Type definitions live in the registry's `:types` map. Registering a key
+twice fails. Independent registries can define a type differently. A merge
+requires equal definitions for any type they share and validates the
+resulting entities. Reuse the same named functions across registries you
+intend to merge.
+
+Pass a registry as the first argument to `(reg/publish! local declarations path)`
+or `(check/check-paths local paths sources)` to use its type definitions.
+Both operate on the supplied declarations only. Published EDN contains
+descriptors. Register the trusted types again on the receiving host.
 
 ## Execution functions
 
-Existing functions may keep keyword IDs. The loader requires implementations
-only for entities of type `:noema.type/execution-function`. A Var may reference
-a function's ID or semantic key. The graph builder indexes execution
+The loader requires implementations only for entities of type `:execution-function`. A Var may reference
+a function's ID or semantic key. `exec/exec` delegates to `invoke` with
+`:execution-function` as the type. The graph builder indexes execution
 functions by ID. Publishing and merging resolve local function keys in
-`:noema.entity/deps` to their IDs. Nested two-argument `exec` calls inherit
+`:deps` to their IDs. Nested two-argument `exec` calls inherit
 the caller's registry. A top-level two-argument call uses the installed registry.
 
 The [function declarations](demo/registry/fixtures.edn) use the same vector
 format. [demo_impl.clj](demo/noema/demo_impl.clj) supplies the Clojure Vars
-with `:noema.source/id` metadata. To run the example in a fresh REPL, evaluate
+with `:id` metadata. To run the example in a fresh REPL, evaluate
 
 ```clojure
 (require '[noema.registry :as reg]
          '[noema.exec :as exec])
 
 (reg/load! ["registry/fixtures.edn"] '[noema.demo-impl])
-(exec/exec :fn.demo/greet {:demo/name "Ada"})
-;; => {:demo/message "hello, Ada"}
+(exec/exec :greet {:name "Ada"})
+;; => {:message "hello, Ada"}
 ```
 
 ## Public surface (v1)
 
 | Fn | Role |
 |----|------|
+| `noema.registry/register-type` | register a type and validate its existing entities |
+| `noema.exec/invoke` | invoke by type and local key or UUID |
 | `noema.registry/publish!` | save declarations with stable IDs and return a local registry |
 | `noema.registry/load-registry` | load EDN locally, optionally binding trusted namespaces |
 | `noema.registry/bind-sources` | bind annotated Vars to an existing registry |
@@ -149,4 +198,4 @@ clojure -M:test
 bb check
 ```
 
-No Integrant in core. Keyword root: `noema.*`.
+Integrant is optional.

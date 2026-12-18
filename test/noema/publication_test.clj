@@ -8,8 +8,8 @@
             [noema.registry :as reg]))
 
 (def read-function
-  #:noema.entity{:type :noema.type/execution-function :key :read})
-(def activity #:noema.entity{:type :activity :key :read})
+  {:type :execution-function :key :read})
+(def activity {:type :activity :key :read})
 
 (defn- with-publication [f]
   (let [file (java.io.File/createTempFile "noema-" ".edn")]
@@ -20,34 +20,34 @@
 
 (deftest implicit-and-explicit-identity
   (let [id (random-uuid)
-        explicit (assoc activity :noema.entity/id id)
+        explicit (assoc activity :id id)
         registry (reg/entities->registry [explicit read-function])]
     (is (= id (reg/resolve-id registry :activity :read)))
-    (is (uuid? (reg/resolve-id registry :noema.type/execution-function :read)))
+    (is (uuid? (reg/resolve-id registry :execution-function :read)))
     (is (thrown? clojure.lang.ExceptionInfo (reg/register registry activity)))
     (is (thrown? clojure.lang.ExceptionInfo
-                 (reg/register registry (assoc activity :noema.entity/id nil))))))
+                 (reg/register registry (assoc activity :id nil))))))
 
 (deftest republishing-preserves-identity
   (with-publication
     (fn [path]
       (let [first-reg (reg/publish! [read-function activity] path)
-            next-reg (reg/publish! [(assoc activity :noema.entity/docs "Updated") read-function] path)
+            next-reg (reg/publish! [(assoc activity :docs "Updated") read-function] path)
             reloaded (reg/entities->registry (reg/read-edn-entities path))
             id (reg/resolve-id first-reg :activity :read)]
         (is (= next-reg reloaded))
         (is (= id (reg/resolve-id next-reg :activity :read)))
-        (is (= "Updated" (:noema.entity/docs (reg/entity reloaded id))))
-        (is (= (reg/resolve-id first-reg :noema.type/execution-function :read)
-               (reg/resolve-id next-reg :noema.type/execution-function :read)))
+        (is (= "Updated" (:docs (reg/entity reloaded id))))
+        (is (= (reg/resolve-id first-reg :execution-function :read)
+               (reg/resolve-id next-reg :execution-function :read)))
         (let [before (slurp path)]
           (doseq [bad [[activity activity]
-                       [(assoc activity :noema.entity/id (random-uuid))]
-                       [(assoc activity :noema.entity/id nil)]
-                       [(assoc read-function :noema.entity/impl identity)]]]
+                       [(assoc activity :id (random-uuid))]
+                       [(assoc activity :id nil)]
+                       [(assoc read-function :impl identity)]]]
             (is (thrown? clojure.lang.ExceptionInfo (reg/publish! bad path)))
             (is (= before (slurp path)))))
-        (let [renamed (assoc activity :noema.entity/id id :noema.entity/key :fetch)]
+        (let [renamed (assoc activity :id id :key :fetch)]
           (is (= renamed (reg/entity (reg/publish! [renamed] path) id))))))))
 
 (deftest independent-publications-can-share-a-function-name
@@ -64,23 +64,23 @@
                 ids (mapv #(reg/resolve-id % :read) [a b])]
             (is (apply not= ids))
             (is (= [:video :metadata] (mapv #(exec/exec combined % {}) ids)))
-            (is (= (set ids) (set (map :noema.entity/id (reg/of-type combined :noema.type/execution-function)))))
+            (is (= (set ids) (set (map :id (reg/of-type combined :execution-function)))))
             (is (thrown? clojure.lang.ExceptionInfo (reg/entity combined :read)))
             (is (thrown? clojure.lang.ExceptionInfo (exec/exec combined :read {})))))))))
 
 (deftest dependencies-stay-local-across-merge
   (with-publication
     (fn [path]
-      (let [caller (assoc read-function :noema.entity/key :fetch :noema.entity/deps #{:read})
+      (let [caller (assoc read-function :key :fetch :deps #{:read})
             declarations [caller read-function activity]
             a (reg/publish! declarations path)
             b (reg/entities->registry declarations)
             combined (reg/merge-registries a b)
-            read-id #(reg/resolve-id % :noema.type/execution-function :read)
+            read-id #(reg/resolve-id % :execution-function :read)
             g (graph/build-graph combined)]
-        (is (= #{(read-id a)} (:noema.entity/deps (first (reg/read-edn-entities path)))))
-        (is (empty? (:noema.check/errors (check/check-paths [path] []))))
-        (is (= 4 (count (:noema.graph/vertices g))))
+        (is (= #{(read-id a)} (:deps (first (reg/read-edn-entities path)))))
+        (is (empty? (:errors (check/check-paths [path] []))))
+        (is (= 4 (count (:vertices g))))
         (doseq [r [a b]]
           (let [caller-id (reg/resolve-id r :fetch)]
             (is (= #{caller-id} (q/blast-radius (graph/build-graph r) (read-id r))))
@@ -97,9 +97,9 @@
 (deftest metadata-is-local-to-the-declarations
   (let [edn ["demo/registry/video.edn"]
         sources ["demo/noema/video.clj" "demo/noema/metadata.clj"]]
-    (is (empty? (:noema.check/errors (check/check-paths edn (take 1 sources)))))
+    (is (empty? (:errors (check/check-paths edn (take 1 sources)))))
     (is (= [:duplicate-implementations]
-           (mapv :noema.check/error (:noema.check/errors (check/check-paths edn sources)))))
+           (mapv :error (:errors (check/check-paths edn sources)))))
     (is (thrown? clojure.lang.ExceptionInfo
                  (reg/collect-source-vars '[noema.video noema.metadata])))))
 

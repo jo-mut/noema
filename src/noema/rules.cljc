@@ -8,30 +8,30 @@
   (if (seq tags)
     (apply set/intersection
            (map (fn [t]
-                  (get-in registry [:noema.registry/tag->ids t] #{}))
+                  (get-in registry [:tag->ids t] #{}))
                 tags))
-    (set (keys (:noema.registry/entities registry)))))
+    (set (keys (:entities registry)))))
 
 (defn- ids-for-any
   [registry tags]
   (reduce set/union #{}
           (map (fn [t]
-                 (get-in registry [:noema.registry/tag->ids t] #{}))
+                 (get-in registry [:tag->ids t] #{}))
                tags)))
 
 (defn select-entities
   "Set algebra over the tag index.
-  `:noema.rule.select/all`  — intersection (default universe = all entities if empty)
-  `:noema.rule.select/any`  — union
-  `:noema.rule.select/none` — difference"
+  `:all`  — intersection (default universe = all entities if empty)
+  `:any`  — union
+  `:none` — difference"
   [registry select]
-  (let [all-ids (set (keys (:noema.registry/entities registry)))
-        base (if-let [alls (:noema.rule.select/all select)]
+  (let [all-ids (set (keys (:entities registry)))
+        base (if-let [alls (:all select)]
                (ids-for-tags registry alls)
-               (if-let [anys (:noema.rule.select/any select)]
+               (if-let [anys (:any select)]
                  (ids-for-any registry anys)
                  all-ids))
-        none (:noema.rule.select/none select)
+        none (:none select)
         ids (if (seq none)
               (set/difference base (ids-for-any registry none))
               base)]
@@ -41,9 +41,9 @@
   "For each rule, select entities, run :when, then :then. Side effects only in :then."
   [registry rules]
   (doseq [rule rules
-          e (select-entities registry (:noema.rule/select rule))
-          :when (let [w (:noema.rule/when rule)]
+          e (select-entities registry (:select rule))
+          :when (let [w (:when rule)]
                   (if w (w e) true))]
-    (when-let [then (:noema.rule/then rule)]
+    (when-let [then (:then rule)]
       (then e)))
   registry)

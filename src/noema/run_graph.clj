@@ -13,8 +13,8 @@
     (reduce
      (fn [acc vid]
        (let [id (second vid)
-             e (get-in registry [:noema.registry/entities id])]
-         (if (and e (:noema.entity/impl e))
+             e (get-in registry [:entities id])]
+         (if (and e (:impl e))
            (merge acc (exec/exec registry id acc))
            acc)))
      arg

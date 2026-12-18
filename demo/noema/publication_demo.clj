@@ -8,12 +8,12 @@
   (let [declarations (reg/read-edn-entities (str "registry/" filename))
         local (reg/publish! declarations (io/file directory filename))
         bound (reg/bind-sources local [source-ns])
-        acton (reg/entity bound :inasisi.type/acton :resources)
+        acton (reg/entity bound :acton :resources)
         handler (get-in acton [:behavior :handler])
-        function (reg/entity bound :noema.type/execution-function handler)]
+        function (reg/entity bound :execution-function handler)]
     (when-not function
       (throw (ex-info "unknown Acton handler" {:handler handler})))
-    {:registry bound :handler (:noema.entity/id function)}))
+    {:registry bound :handler (:id function)}))
 
 (defn walkthrough [directory]
   (let [video (publish-reader directory "video.edn" 'noema.video)
@@ -22,7 +22,7 @@
         input {:resource {:video "clip.mp4" :metadata {:duration 12}}}]
     (mapv (fn [{:keys [handler]}]
             {:id handler
-             :docs (:noema.entity/docs (reg/entity combined handler))
+             :docs (:docs (reg/entity combined handler))
              :result (exec/exec combined handler input)})
           [video metadata])))
 

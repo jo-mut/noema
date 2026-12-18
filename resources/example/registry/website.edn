@@ -1,7 +1,7 @@
-[{:noema.entity/id       :fn.website/lookup-brandfetch
-  :noema.entity/type     :noema.type/execution-function
-  :noema.entity/tags     #{:domain/websites :action/query :services/brandfetch}
-  :noema.entity/docs     "Example entity for docs — not wired to a real Brandfetch client."
-  :noema.entity/context  [:accounts-by-email.spec/domain]
-  :noema.entity/response [:website/website]
-  :noema.entity/deps     #{:fn.brandfetch/get-brand}}]
+[{:key      :lookup-brandfetch
+  :type     :execution-function
+  :tags     #{:websites :query :brandfetch}
+  :docs     "Example entity for docs — not wired to a real Brandfetch client."
+  :context  [:domain]
+  :response [:website]
+  :deps     #{:get-brand}}]

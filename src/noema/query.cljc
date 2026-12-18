@@ -7,14 +7,14 @@
   "Fn entity ids that :produces data key k."
   [g k]
   (let [dv (edge/data-vertex k)
-        froms (get-in g [:noema.graph/in dv :noema.edge.label/produces] #{})]
+        froms (get-in g [:in dv :produces] #{})]
     (into #{} (map second) froms)))
 
 (defn consumers-of
   "Fn entity ids that :consumes data key k."
   [g k]
   (let [dv (edge/data-vertex k)
-        froms (get-in g [:noema.graph/in dv :noema.edge.label/consumes] #{})]
+        froms (get-in g [:in dv :consumes] #{})]
     (into #{} (map second) froms)))
 
 (defn tagged
@@ -26,11 +26,11 @@
 
 (defn neighbors-out
   [g vid label]
-  (get-in g [:noema.graph/out vid label] #{}))
+  (get-in g [:out vid label] #{}))
 
 (defn neighbors-in
   [g vid label]
-  (get-in g [:noema.graph/in vid label] #{}))
+  (get-in g [:in vid label] #{}))
 
 (defn- set-difference [a b]
   (reduce disj a b))
@@ -53,9 +53,9 @@
   "Fn entity-ids that depend (transitively, inbound :depends-on) on `entity-id`."
   [g entity-id]
   (let [start (edge/fn-vertex entity-id)
-        verts (reachable g start :noema.edge.label/depends-on :in)]
+        verts (reachable g start :depends-on :in)]
     (into #{}
-          (comp (filter #(= :noema.vertex.kind/fn (first %)))
+          (comp (filter #(= :fn (first %)))
                 (map second)
                 (remove #{entity-id}))
           verts)))

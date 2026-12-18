@@ -1,15 +1,15 @@
-[{:noema.entity/id       :fn.demo/greet
-  :noema.entity/type     :noema.type/execution-function
-  :noema.entity/tags     #{:demo/hello :action/query}
-  :noema.entity/docs     "Greet someone by name."
-  :noema.entity/context  [:demo/name]
-  :noema.entity/response [:demo/message]
-  :noema.entity/deps     #{:fn.demo/format}}
+[{:key      :greet
+  :type     :execution-function
+  :tags     #{:hello :query}
+  :docs     "Greet someone by name."
+  :context  [:name]
+  :response [:message]
+  :deps     #{:format}}
 
- {:noema.entity/id       :fn.demo/format
-  :noema.entity/type     :noema.type/execution-function
-  :noema.entity/tags     #{:demo/hello :scope/internal}
-  :noema.entity/docs     "Format a greeting string."
-  :noema.entity/context  [:demo/name]
-  :noema.entity/response [:demo/message]
-  :noema.entity/deps     #{}}]
+ {:key      :format
+  :type     :execution-function
+  :tags     #{:hello :internal}
+  :docs     "Format a greeting string."
+  :context  [:name]
+  :response [:message]
+  :deps     #{}}]

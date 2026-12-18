@@ -4,13 +4,23 @@
             [clojure.set :as set]
             [clojure.spec.alpha :as s]
             #?(:clj [clojure.java.io :as io])
-            [noema.specs]))
+            [noema.specs :as specs]))
+
+(defn- invoke-function
+  [{:keys [id key impl]} arg]
+  (when-not impl
+    (throw (ex-info "missing function implementation"
+                    {:error :missing-implementation :id id :key key})))
+  (impl arg))
 
 (def ^:private empty-registry
-  {:noema.registry/entities {}
-   :noema.registry/key->type->ids {}
-   :noema.registry/type->ids {}
-   :noema.registry/tag->ids {}})
+  {:types {:execution-function {:key :execution-function
+                                :schema (s/get-spec ::specs/execution-function)
+                                :invoke invoke-function}}
+   :entities {}
+   :key->type->ids {}
+   :type->ids {}
+   :tag->ids {}})
 
 (defonce ^:private *registry (atom empty-registry))
 
@@ -30,8 +40,8 @@
   [entity]
   (cond
     (not (map? entity)) entity
-    (contains? entity :noema.entity/id) (update entity :noema.entity/id canonical-id)
-    (keyword? (:noema.entity/key entity)) (assoc entity :noema.entity/id (random-uuid))
+    (contains? entity :id) (update entity :id canonical-id)
+    (simple-keyword? (:key entity)) (assoc entity :id (random-uuid))
     :else entity))
 
 (defn- unique-id [ref matches]
@@ -46,38 +56,63 @@
   "Resolve a key within a type, or across types if unambiguous.
   Keep unknown references intact for dependency and binding diagnostics."
   ([registry ref]
-   (unique-id ref (get-in registry [:noema.registry/key->type->ids ref])))
+   (unique-id ref (get-in registry [:key->type->ids ref])))
   ([registry type ref]
-   (unique-id ref (select-keys (get-in registry [:noema.registry/key->type->ids ref]) [type]))))
+   (unique-id ref (select-keys (get-in registry [:key->type->ids ref]) [type]))))
 
-(defn- validate-entity!
-  [e]
-  (when-not (s/valid? :noema/entity e)
-    (throw (ex-info "invalid noema entity"
-                    {:noema.check/explain (s/explain-data :noema/entity e)
-                     :noema.entity/id (:noema.entity/id e)})))
-  e)
+(defn validate-entity!
+  "Check a normalized descriptor against the common fields and the local type's schema."
+  [registry entity]
+  (let [schema (get-in registry [:types (:type entity) :schema])
+        context {:error :invalid-entity :id (:id entity) :type (:type entity) :key (:key entity)}]
+    (when-not (s/valid? ::specs/entity entity)
+      (throw (ex-info "invalid noema entity"
+                      (assoc context :explain (specs/explain ::specs/entity entity)))))
+    (when schema
+      (let [valid? (try
+                     (if (s/spec? schema) (s/valid? schema entity) (schema entity))
+                     (catch #?(:clj Exception :cljs :default) ex
+                       (throw (ex-info "entity validation failed" context ex))))]
+        (when-not valid?
+          (throw (ex-info "entity failed its type schema"
+                          (cond-> context
+                            (s/spec? schema) (assoc :explain (specs/explain schema entity)))))))))
+  entity)
+
+(defn register-type
+  "Register a trusted type in this registry. Its optional :schema validates
+  descriptors and :invoke takes [entity arg]. Validate existing entities too."
+  [registry definition]
+  (when-not (s/valid? ::specs/type-definition definition)
+    (throw (ex-info "invalid type definition"
+                    {:error :invalid-type :explain (specs/explain ::specs/type-definition definition)})))
+  (let [k (:key definition)]
+    (when (contains? (:types registry) k)
+      (throw (ex-info "type already registered" {:error :duplicate-type :type k})))
+    (let [updated (assoc-in registry [:types k] definition)]
+      (doseq [id (get-in registry [:type->ids k])]
+        (validate-entity! updated (get-in registry [:entities id])))
+      updated)))
 
 (defn- index-entity
   [registry descriptor merging?]
-  (let [{:noema.entity/keys [id key type tags] :as entity}
-        (validate-entity! (normalize-entity descriptor))
-        entities (:noema.registry/entities registry)
-        by-key (:noema.registry/key->type->ids registry)]
-    (when (or (contains? entities id) (contains? by-key id))
-      (throw (ex-info "duplicate entity id" {:noema.entity/id id})))
-    (when (and key (or (= key id) (contains? entities key)
-                       (and (not merging?) (get-in by-key [key type]))))
+  (let [{:keys [id key type tags] :as entity}
+        (validate-entity! registry (normalize-entity descriptor))
+        entities (:entities registry)
+        by-key (:key->type->ids registry)]
+    (when (contains? entities id)
+      (throw (ex-info "duplicate entity id" {:id id})))
+    (when (and key (not merging?) (get-in by-key [key type]))
       (throw (ex-info "duplicate entity key"
-                      {:noema.entity/key key :noema.entity/type type :noema.entity/id id})))
+                      {:key key :type type :id id})))
     (let [registry (-> registry
-                       (assoc-in [:noema.registry/entities id] entity)
-                       (update-in [:noema.registry/type->ids type] (fnil conj #{}) id))
+                       (assoc-in [:entities id] entity)
+                       (update-in [:type->ids type] (fnil conj #{}) id))
           registry (if key
-                     (update-in registry [:noema.registry/key->type->ids key type] (fnil conj #{}) id)
+                     (update-in registry [:key->type->ids key type] (fnil conj #{}) id)
                      registry)]
       (reduce (fn [r tag]
-                (update-in r [:noema.registry/tag->ids tag] (fnil conj #{}) id))
+                (update-in r [:tag->ids tag] (fnil conj #{}) id))
               registry tags))))
 
 (defn register
@@ -98,7 +133,7 @@
        (when-not (and (vector? data) (identical? eof (edn/read {:eof eof} reader)))
          (throw (ex-info "expected one EDN vector" {:path path :error :bad-edn-shape})))
        (doseq [[index entity] (map-indexed vector data)]
-         (when (and (map? entity) (contains? entity :noema.entity/impl))
+         (when (and (map? entity) (contains? entity :impl))
            (throw (ex-info "implementations must be bound by the host"
                            {:path path :index index :error :embedded-implementation}))))
        data)))
@@ -119,31 +154,31 @@
 (defn- resolve-deps
   "Resolve local function references before their keys can become ambiguous."
   [registry entity]
-  (if (and (= :noema.type/execution-function (:noema.entity/type entity))
-           (seq (:noema.entity/deps entity)))
-    (update entity :noema.entity/deps
-            #(into #{} (map (partial resolve-id registry :noema.type/execution-function)) %))
+  (if (and (= :execution-function (:type entity))
+           (seq (:deps entity)))
+    (update entity :deps
+            #(into #{} (map (partial resolve-id registry :execution-function)) %))
     entity))
 
 #?(:clj
    (defn- previous-publication [file]
      (if (.exists file)
        (let [data (read-edn-entities file)]
-         (when-not (every? :noema.entity/id data)
+         (when-not (every? :id data)
            (throw (ex-info "expected published entities with IDs" {:file file})))
          (entities->registry data))
        empty-registry)))
 
 #?(:clj
    (defn- published-entity [previous descriptor]
-     (let [{:noema.entity/keys [key type]} descriptor
-           id (first (get-in previous [:noema.registry/key->type->ids key type]))]
-       (when (and (map? descriptor) (contains? descriptor :noema.entity/impl))
+     (let [{:keys [key type]} descriptor
+           id (first (get-in previous [:key->type->ids key type]))]
+       (when (and (map? descriptor) (contains? descriptor :impl))
          (throw (ex-info "publish declarations before attaching implementations" {:key key})))
-       (when (and id (contains? descriptor :noema.entity/id)
-                  (not= id (canonical-id (:noema.entity/id descriptor))))
+       (when (and id (contains? descriptor :id)
+                  (not= id (canonical-id (:id descriptor))))
          (throw (ex-info "conflicting published ID" {:key key :type type :expected id})))
-       (normalize-entity (if id (assoc descriptor :noema.entity/id id) descriptor)))))
+       (normalize-entity (if id (assoc descriptor :id id) descriptor)))))
 
 #?(:clj
    (defn- write-publication! [file entities]
@@ -167,19 +202,21 @@
    (defn publish!
      "Write a complete set of declarations to a separate EDN file and return
      its registry. Reuse IDs by type and key from this file on subsequent calls.
-     Keep one writer per file. No implementations or global installation."
-     [descriptors target]
-     (when-not (sequential? descriptors)
-       (throw (ex-info "expected a sequence of declarations" {:target target})))
-     (locking #'publish!
-       (let [file (.getAbsoluteFile (io/file target))
-             previous (previous-publication file)
-             assigned (mapv (partial published-entity previous) descriptors)
-             local (entities->registry assigned)
-             published (mapv (partial resolve-deps local) assigned)
-             registry (entities->registry published)]
-         (write-publication! file published)
-         registry))))
+     An optional first registry provides only its trusted types. Keep one writer per file."
+     ([descriptors target] (publish! empty-registry descriptors target))
+     ([registry descriptors target]
+      (when-not (sequential? descriptors)
+        (throw (ex-info "expected a sequence of declarations" {:target target})))
+      (locking #'publish!
+        (let [file (.getAbsoluteFile (io/file target))
+              previous (previous-publication file)
+              assigned (mapv (partial published-entity previous) descriptors)
+              local (entities->registry assigned)
+              published (mapv (partial resolve-deps local) assigned)
+              base (assoc empty-registry :types (:types registry))
+              result (reduce register base published)]
+          (write-publication! file published)
+          result)))))
 
 (defn attach-impls
   "Attach implementations by ID or semantic key. Only execution functions need
@@ -187,12 +224,12 @@
   ([registry id->impl]
    (attach-impls registry id->impl true))
   ([registry id->impl require-complete?]
-   (let [function-ids (get-in registry [:noema.registry/type->ids :noema.type/execution-function] #{})
+   (let [function-ids (get-in registry [:type->ids :execution-function] #{})
          bindings (reduce-kv
                    (fn [m ref impl]
-                     (let [id (resolve-id registry :noema.type/execution-function ref)]
+                     (let [id (resolve-id registry :execution-function ref)]
                        (when (contains? m id)
-                         (throw (ex-info "duplicate implementation" {:noema.entity/id id})))
+                         (throw (ex-info "duplicate implementation" {:id id})))
                        (assoc m id impl)))
                    {} id->impl)
          impl-ids (set (keys bindings))
@@ -203,15 +240,25 @@
      (when (seq orphan)
        (throw (ex-info "impls with no entity" {:orphan orphan})))
      (reduce-kv (fn [r id impl]
-                  (assoc-in r [:noema.registry/entities id :noema.entity/impl] impl))
+                  (assoc-in r [:entities id :impl] impl))
                 registry bindings))))
 
 (defn merge-registries
-  "Later IDs win. Independent registries may share keys, so use IDs for ambiguous lookups."
+  "Later IDs win. Shared type definitions must agree. Validate the winning entities
+  against the combined types and use IDs for ambiguous keys."
   [& regs]
-  (let [groups (for [r regs]
-                 (update-vals (:noema.registry/entities r) (partial resolve-deps r)))]
-    (reduce #(index-entity %1 %2 true) empty-registry (vals (apply merge groups)))))
+  (let [types (apply merge-with
+                     (fn [a b]
+                       (if (= a b)
+                         a
+                         (throw (ex-info "conflicting type definitions"
+                                         {:error :conflicting-type :type (:key a)}))))
+                     (:types empty-registry) (map :types regs))
+        groups (for [r regs]
+                 (update-vals (:entities r) (partial resolve-deps r)))]
+    (reduce #(index-entity %1 %2 true)
+            (assoc empty-registry :types types)
+            (vals (apply merge groups)))))
 
 (defn install!
   [registry]
@@ -221,27 +268,27 @@
 (defn current [] @*registry)
 
 (defn entity
-  "Look up a UUID, semantic key or legacy function ID. Return nil if absent.
+  "Look up a UUID or semantic key. Return nil if absent.
   Supply the type when multiple types share a key."
   ([id] (entity (current) id))
   ([registry id]
-   (get-in registry [:noema.registry/entities (resolve-id registry id)]))
+   (get-in registry [:entities (resolve-id registry id)]))
   ([registry type ref]
-   (let [e (get-in registry [:noema.registry/entities (resolve-id registry type ref)])]
-     (when (= type (:noema.entity/type e)) e))))
+   (let [e (get-in registry [:entities (resolve-id registry type ref)])]
+     (when (= type (:type e)) e))))
 
 (defn of-type
   "Return the entities of a given type, or an empty vector."
   ([type] (of-type (current) type))
   ([registry type]
-   (mapv (:noema.registry/entities registry)
-         (get-in registry [:noema.registry/type->ids type]))))
+   (mapv (:entities registry)
+         (get-in registry [:type->ids type]))))
 
 (defn tagged
   ([tag] (tagged (current) tag))
   ([registry tag]
-   (mapv (:noema.registry/entities registry)
-         (get-in registry [:noema.registry/tag->ids tag]))))
+   (mapv (:entities registry)
+         (get-in registry [:tag->ids tag]))))
 
 #?(:clj
    (defn collect-source-vars
@@ -249,13 +296,13 @@
      [ns-syms]
      (reduce
       (fn [bindings v]
-        (if-let [ref (:noema.source/id (meta v))]
+        (if-let [ref (:id (meta v))]
           (do
             (when (or (:macro (meta v)) (not (bound? v)) (not (fn? @v)))
               (throw (ex-info "expected an annotated public function"
-                              {:noema.source/id ref :var (symbol v)})))
+                              {:id ref :var (symbol v)})))
             (when (contains? bindings ref)
-              (throw (ex-info "duplicate implementation" {:noema.source/id ref})))
+              (throw (ex-info "duplicate implementation" {:id ref})))
             (assoc bindings ref v))
           bindings))
       {}

@@ -2,6 +2,8 @@
   (:require [clojure.edn :as edn]
             [clojure.test :refer [deftest is]]
             [noema.registry :as reg]
+            [noema.check :as check]
+            [noema.graph :as graph]
             [noema.registry-demo :as demo]
             [noema.runtime-demo :as runtime]))
 
@@ -14,12 +16,12 @@
            (reg/entity demo/extended #uuid "236ef283-ab96-420e-920c-76cae907b640")))))
 
 (deftest registry-walkthrough
-  (is (= {:garden :inasisi.garden/travel
+  (is (= {:garden :travel
           :same-activity-by-id-and-key? true
           :actons-before []
-          :actons-after [:inasisi.acton/resources]
-          :resource-entities [:inasisi.activity.resource/read :inasisi.acton/resources]
-          :declared-activities #{:inasisi.activity.resource/read}}
+          :actons-after [:resources]
+          :resource-entities [:read :resources]
+          :declared-activities #{:read}}
          (demo/walkthrough))))
 
 (deftest demo-preserves-the-installed-registry
@@ -32,10 +34,18 @@
 
 (deftest local-binding-walkthrough
   (is (= {:handler :read
-          :same-id? true
-          :implementation {:noema.source/id :read
-                           :noema.source/impl :video
-                           :noema.source/version "1.0.0"}
-          :result {:video "clip.mp4"}
-          :installed-registry-unchanged? true}
+          :implementation {:id :read
+                           :impl :video
+                           :version "1.0.0"}
+          :result {:video "clip.mp4"}}
          (runtime/bindings-walkthrough))))
+
+(deftest data-uses-unqualified-keywords
+  (let [local (reg/load-registry ["registry/entities.edn" "registry/fixtures.edn"]
+                                 '[noema.demo-impl])
+        report (check/check-paths ["demo/registry/video.edn"] ["demo/noema/video.clj"])
+        invalid (try (reg/register local {:type :activity :id "bad"})
+                     (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+    (is (seq (:explain invalid)))
+    (doseq [value [local (graph/build-graph local) report invalid (runtime/bindings-walkthrough)]]
+      (is (empty? (filter qualified-keyword? (tree-seq coll? seq value)))))))

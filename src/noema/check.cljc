@@ -1,26 +1,22 @@
 (ns noema.check
-  "Static checker: EDN entities + source forms with :noema.source/id (no eval)."
+  "Static checker: EDN entities + source forms with :id (no eval)."
   (:require [clojure.set :as set]
-            [clojure.spec.alpha :as s]
             [noema.registry :as reg]
             #?(:clj [clojure.java.io :as io])))
 
-(defn- entity-results [path]
+(defn- entity-results [registry path]
   (try
     (into []
           (map-indexed
            (fn [i e]
-             (if (s/valid? :noema/entity e)
-               {:ok true :id (:noema.entity/id e) :entity e}
-               {:noema.check/error :invalid-entity
-                :path path
-                :index i
-                :explain (s/explain-data :noema/entity e)
-                :entity e})))
+             (try
+               {:ok true :entity (reg/validate-entity! registry e)}
+               (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
+                 (assoc (ex-data ex) :path path :index i :entity e)))))
           (map reg/normalize-entity (reg/read-edn-entities path)))
     (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
       (let [{:keys [error index]} (ex-data ex)]
-        [(cond-> {:noema.check/error (or error :invalid-edn) :path path}
+        [(cond-> {:error (or error :invalid-edn) :path path}
            (some? index) (assoc :index index))]))))
 
 (defn- form->source
@@ -30,9 +26,8 @@
     (let [[_ name-sym & body] form
           attrs (first (if (string? (first body)) (next body) body))
           metadata (merge (meta name-sym) (when (map? attrs) attrs))]
-      (when (and (:noema.source/id metadata) (not (:private metadata)))
-        (assoc (select-keys metadata [:noema.source/impl :noema.source/version])
-               :id (:noema.source/id metadata))))))
+      (when (and (:id metadata) (not (:private metadata)))
+        (select-keys metadata [:id :impl :version])))))
 
 (defn- read-forms
   [path]
@@ -56,14 +51,14 @@
         (read-forms path)))
 
 (defn expand-deps
-  "Transitive closure of :noema.entity/deps starting from `root-id`.
+  "Transitive closure of :deps starting from `root-id`.
 
   This is the declared dependency expansion you need to understand before
   evaluation — every entity that must exist for `root-id`'s closure to be
   complete. It does **not** mean those deps are auto-invoked; `exec` still
   only runs what the impl (or caller) explicitly `(exec …)`s.
 
-  Returns {:noema.check/direct … :noema.check/expanded … :noema.check/missing …}
+  Returns {:direct … :expanded … :missing …}
   where `missing` are ids referenced in the closure but absent from `id->deps`."
   [id->deps root-id]
   (let [direct (set (get id->deps root-id #{}))]
@@ -74,9 +69,9 @@
               missing (into #{}
                             (filter #(not (contains? id->deps %)))
                             expanded)]
-          {:noema.check/direct direct
-           :noema.check/expanded expanded
-           :noema.check/missing missing})
+          {:direct direct
+           :expanded expanded
+           :missing missing})
         (let [id (first front)
               front (disj front id)]
           (if (contains? seen id)
@@ -92,36 +87,31 @@
   [entities resolve-ref]
   (let [id->deps (into {}
                        (map (fn [e]
-                              [(:noema.entity/id e)
-                               (into #{} (map resolve-ref) (:noema.entity/deps e))]))
+                              [(:id e)
+                               (into #{} (map resolve-ref) (:deps e))]))
                        entities)]
     (into {}
           (map (fn [e]
-                 (let [id (:noema.entity/id e)]
+                 (let [id (:id e)]
                    [id (expand-deps id->deps id)])))
           entities)))
 
 (defn- duplicates [refs]
   (into #{} (keep (fn [[k n]] (when (> n 1) k))) (frequencies refs)))
 
-(defn check-paths
-  "Compare EDN function IDs and keys to source/id occurrences, and report transitive
-  dep expansion per entity (declared closure + missing deps).
-  `source-paths` may be empty — then source matching is skipped."
-  [edn-paths source-paths]
-  (let [edn-results (mapcat entity-results edn-paths)
-        errors (filterv :noema.check/error edn-results)
+(defn- check-declarations
+  [edn-results source-paths]
+  (let [errors (filterv :error edn-results)
         entities (into [] (comp (filter :ok) (map :entity)) edn-results)
-        ids (map :noema.entity/id entities)
+        ids (map :id entities)
         dup-edn (duplicates ids)
-        keyed (filter :noema.entity/key entities)
-        pairs (map (juxt :noema.entity/type :noema.entity/key) keyed)
-        reserved (set/intersection (set ids) (set (map second pairs)))
-        dup-keys (into reserved (map second) (duplicates pairs))
+        keyed (filter :key entities)
+        pairs (map (juxt :type :key) keyed)
+        dup-keys (into #{} (map second) (duplicates pairs))
         registry (when-not (or (seq dup-edn) (seq dup-keys))
                    (reg/entities->registry entities))
-        resolve-ref #(reg/resolve-id registry :noema.type/execution-function %)
-        edn-ids (get-in registry [:noema.registry/type->ids :noema.type/execution-function] #{})
+        resolve-ref #(reg/resolve-id registry :execution-function %)
+        edn-ids (get-in registry [:type->ids :execution-function] #{})
         src (mapcat source-ids-in-file source-paths)
         refs (map (comp resolve-ref :id) src)
         dup-src (duplicates refs)
@@ -129,42 +119,49 @@
         match? (and registry (seq source-paths))
         missing-src (when match? (set/difference edn-ids src-ids))
         orphan-src (when match? (set/difference src-ids edn-ids))
-        expansions (dep-expansions entities resolve-ref)
+        expansions (dep-expansions (filter #(= :execution-function (:type %)) entities) resolve-ref)
         missing-deps (when registry
                        (into {}
-                             (keep (fn [[id {:noema.check/keys [missing]}]]
+                             (keep (fn [[id {:keys [missing]}]]
                                      (when (seq missing) [id missing])))
                              expansions))
         errors (cond-> errors
                  (seq dup-src)
-                 (conj {:noema.check/error :duplicate-implementations
+                 (conj {:error :duplicate-implementations
                         :ids dup-src})
                  (seq missing-src)
-                 (conj {:noema.check/error :entity-without-source
+                 (conj {:error :entity-without-source
                         :ids missing-src})
                  (seq orphan-src)
-                 (conj {:noema.check/error :source-without-entity
+                 (conj {:error :source-without-entity
                         :ids orphan-src})
                  (seq dup-edn)
-                 (conj {:noema.check/error :duplicate-entity-ids
+                 (conj {:error :duplicate-entity-ids
                         :ids dup-edn})
                  (seq dup-keys)
-                 (conj {:noema.check/error :duplicate-entity-keys
+                 (conj {:error :duplicate-entity-keys
                         :keys dup-keys})
                  (seq missing-deps)
-                 (conj {:noema.check/error :missing-deps
-                        :noema.check/by-entity missing-deps}))
+                 (conj {:error :missing-deps
+                        :by-entity missing-deps}))
         ;; Each entity carries its dep expansion inline — the "fully expanded
         ;; registry" view for humans and tooling (still not auto-exec).
         expanded-entities
         (mapv (fn [e]
-                (merge e (get expansions (:noema.entity/id e)
-                              {:noema.check/direct #{}
-                               :noema.check/expanded #{}
-                               :noema.check/missing #{}})))
+                (merge e (get expansions (:id e)
+                              {:direct #{}
+                               :expanded #{}
+                               :missing #{}})))
               entities)]
-    {:noema.check/entities expanded-entities
-     :noema.check/sources (vec src)
-     :noema.check/dep-expansion expansions
-     :noema.check/errors errors}))
+    {:entities expanded-entities
+     :sources (vec src)
+     :dep-expansion expansions
+     :errors errors}))
 
+(defn check-paths
+  "Compare declarations with source annotations without evaluating source files.
+  Pass a registry first to run its trusted schemas. Empty source-paths skips binding checks."
+  ([edn-paths source-paths]
+   (check-paths (reg/entities->registry []) edn-paths source-paths))
+  ([registry edn-paths source-paths]
+   (check-declarations (mapcat (partial entity-results registry) edn-paths) source-paths)))

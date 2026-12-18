@@ -5,9 +5,10 @@ need no running iNasisi services.
 
 | Command | What it shows |
 | --- | --- |
-| `clojure -M:demo` | All three walkthroughs |
+| `clojure -M:demo` | All four walkthroughs |
 | `clojure -M:demo registry` | Phase 1. Register and query a Garden, Activity and Acton |
 | `clojure -M:demo bindings` | Phase 2. Load EDN locally and bind trusted Clojure functions |
+| `clojure -M:demo types` | Phase 3. Validate an Activity and invoke an Acton |
 | `clojure -M:demo functions` | Existing function loader, graph, invocation, overrides, rules and static checks |
 
 See the [full demo walkthrough](../doc/demo-walkthrough.md) for a file-by-file explanation, expected results and REPL examples.
@@ -27,15 +28,15 @@ Start a REPL with `clojure -M:repl` and try these forms.
 (require '[noema.registry-demo :as demo]
          '[noema.registry :as reg])
 
-(reg/entity demo/extended :inasisi.activity.resource/read)
-(reg/entity demo/extended (:noema.entity/id demo/read-resource))
+(reg/entity demo/extended :read)
+(reg/entity demo/extended (:id demo/read-resource))
 
 ;; The original registry has no Actons. The extended one has Resources.
-(reg/of-type demo/registry :inasisi.type/acton)
-(reg/of-type demo/extended :inasisi.type/acton)
+(reg/of-type demo/registry :acton)
+(reg/of-type demo/extended :acton)
 
 ;; Both the Activity and the Acton carry the resources tag.
-(reg/tagged demo/extended :domain/resources)
+(reg/tagged demo/extended :resources)
 
 ;; Try registering Resources again to see the duplicate ID error.
 (reg/register demo/extended demo/resources)
@@ -52,11 +53,11 @@ in a separate registry. The original descriptors stay unchanged.
 ```clojure
 (def scoped
   (reg/entities->registry
-   [(assoc demo/read-resource :noema.entity/key :read)
-    (assoc demo/resources :noema.entity/key :read :activities #{:read})]))
+   [demo/read-resource
+    (assoc demo/resources :key :read)]))
 
-(reg/entity scoped :inasisi.type/activity :read)
-(reg/entity scoped :inasisi.type/acton :read)
+(reg/entity scoped :activity :read)
+(reg/entity scoped :acton :read)
 
 ;; A key alone would be ambiguous. Inspect the types and IDs.
 (try (reg/entity scoped :read)
@@ -79,10 +80,25 @@ Run `clojure -M:demo bindings` or try the following in a fresh REPL.
 
 [video.edn](registry/video.edn) declares the Acton and its function.
 [video.clj](noema/video.clj) supplies the annotated function. The printed
-demo resolves the Acton's handler locally and calls it by UUID. The output
-shows that binding preserves the ID and leaves the installed registry alone.
-The optional implementation ID and version come from the Clojure Var.
+demo resolves the Acton's handler locally and calls it by UUID. It shows
+the handler, implementation metadata from the Clojure Var and the result.
 Run `bb check` to check the source annotations against each set of declarations.
+
+## Phase 3 — Entity types and invocation
+
+Run `clojure -M:demo types` to see the Resources Acton handle a read.
+
+```clojure
+{:activity :read-resource
+ :acton :resources
+ :result {:video "clip.mp4"}}
+```
+
+The [type definitions](noema/types_demo.clj) validate the
+[Activity](registry/activities.edn) and the [Acton](registry/video.edn).
+Only the Acton has an invocation function. It checks which Activity the
+request names, then calls the bound video handler in the same registry.
+This local example leaves Garden routing, grants and history to iNasisi.
 
 ## Two publishers, one name
 
@@ -95,7 +111,7 @@ clojure -M:repl -m noema.publication-demo target/readers
 
 [Video](registry/video.edn) and [Metadata](registry/metadata.edn) each
 declare a `:resources` Acton with `:behavior {:handler :read}`. Both authors
-use `:noema.source/id :read` on their [video](noema/video.clj) and
+use `:id :read` on their [video](noema/video.clj) and
 [metadata](noema/metadata.clj) functions. Neither has to type a UUID.
 
 The [walkthrough](noema/publication_demo.clj) publishes each set of
