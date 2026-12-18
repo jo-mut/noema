@@ -1,0 +1,15 @@
+[{:noema.entity/id   #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
+  :noema.entity/key  :inasisi.garden/travel
+  :noema.entity/type :inasisi.type/garden
+  :noema.entity/tags #{:domain/travel}}
+
+ {:noema.entity/id   #uuid "236ef283-ab96-420e-920c-76cae907b640"
+  :noema.entity/key  :inasisi.activity.resource/read
+  :noema.entity/type :inasisi.type/activity
+  :noema.entity/tags #{:domain/resources}}
+
+ {:noema.entity/id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
+  :noema.entity/key  :inasisi.acton/resources
+  :noema.entity/type :inasisi.type/acton
+  :noema.entity/tags #{:domain/resources}
+  :activities        #{:inasisi.activity.resource/read}}]

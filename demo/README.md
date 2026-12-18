@@ -13,8 +13,10 @@ See the [full demo walkthrough](../doc/demo-walkthrough.md) for a file-by-file e
 
 ## Phase 1 — Registry
 
-Start with [registry_demo.clj](noema/registry_demo.clj). It uses the Resources
-Acton throughout. The Acton declares the read Activity in its own map.
+Start with [entities.edn](registry/entities.edn). It holds the Travel Garden,
+the read Activity and the Resources Acton. The Acton lists the Activity in
+its own map. [registry_demo.clj](noema/registry_demo.clj) reads these maps
+and shows the registry before and after adding the Acton.
 Registering it makes the definition discoverable. Installing it in a Garden
 and routing requests remain iNasisi runtime responsibilities.
 
@@ -38,7 +40,7 @@ Start a REPL with `clojure -M:repl` and try these forms.
 (reg/register demo/extended demo/resources)
 ```
 
-Edit a declaration, then evaluate `(require 'noema.registry-demo :reload)`
+Edit a declaration in `demo/registry/entities.edn`, then evaluate `(require 'noema.registry-demo :reload)`
 and `(demo/walkthrough)` to see the effect. Each lookup uses an explicit registry.
 
 ## Existing function walkthrough

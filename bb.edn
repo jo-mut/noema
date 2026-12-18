@@ -1,9 +1,10 @@
 {:paths ["src" "resources" "test" "demo"]
  :tasks
- {check {:doc  "Run static registry check against fixtures"
+ {check {:doc  "Run static registry check against demo declarations"
          :requires ([noema.check :as check])
          :task (let [report (check/check-paths
-                             ["demo/registry/fixtures.edn"]
+                             ["demo/registry/entities.edn"
+                              "demo/registry/fixtures.edn"]
                              [])]
                  (when (seq (:noema.check/errors report))
                    (binding [*out* *err*]

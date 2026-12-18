@@ -1,27 +1,29 @@
 # noema
 
-Register Clojure maps by UUID and find them by semantic key, type or tag.
-Execution functions can also use the existing EDN loader and Var bindings.
+Declare entities in EDN and find them by UUID, semantic key, type or tag.
+Keep executable implementations in Clojure and bind them with Var metadata.
 
 ## Registry
+
+Open [entities.edn](demo/registry/entities.edn) to see the Garden, Activity
+and Acton declarations. An EDN file holds a vector of maps. To read it in a
+local registry, run `clojure -M:repl` from the project root and evaluate
 
 ```clojure
 (require '[noema.registry :as reg])
 
-(def read-activity
-  #:noema.entity{:id #uuid "236ef283-ab96-420e-920c-76cae907b640"
-                 :key :activity/read
-                 :type :example/activity
-                 :tags #{:example/resources}
-                 :ref :contracts/read})
+(def registry (reg/entities->registry
+               (reg/read-edn-entities "registry/entities.edn")))
 
-(def registry (reg/entities->registry [read-activity]))
-
-(reg/entity registry :activity/read)   ;; read-activity
+(reg/entity registry :inasisi.activity.resource/read)
 (reg/entity registry "236ef283-ab96-420e-920c-76cae907b640")
-(reg/of-type registry :example/activity)  ;; [read-activity]
-(reg/tagged registry :example/resources)  ;; [read-activity]
+(reg/of-type registry :inasisi.type/activity)
+(reg/tagged registry :domain/resources)
 ```
+
+`read-edn-entities` accepts a classpath resource or file path. Copying the
+EDN file preserves the declarations and IDs. A host that needs to execute
+functions must supply compatible implementations.
 
 The registry accepts UUIDs or full UUID strings and stores native UUIDs.
 Types are keywords. A semantic key is optional. Domain fields such as
@@ -40,24 +42,17 @@ only for entities of type `:noema.type/execution-function`. A Var may reference
 a function's ID or semantic key. The current graph builder still expects a
 function-only registry with keyword IDs.
 
+The [function declarations](demo/registry/fixtures.edn) use the same vector
+format. [demo_impl.clj](demo/noema/demo_impl.clj) supplies the Clojure Vars
+with `:noema.source/id` metadata. To run the example in a fresh REPL, evaluate
+
 ```clojure
-;; EDN — vector of entity maps
-[{:noema.entity/id       :fn.demo/greet
-  :noema.entity/type     :noema.type/execution-function
-  :noema.entity/tags     #{:demo/hello}
-  :noema.entity/docs     "Greet someone."
-  :noema.entity/context  [:demo/name]
-  :noema.entity/response [:demo/message]
-  :noema.entity/deps     #{}}]
+(require '[noema.registry :as reg]
+         '[noema.exec :as exec])
 
-;; impl
-(defn ^{:noema.source/id :fn.demo/greet}
-  greet
-  [{:keys [demo/name]}]
-  {:demo/message (str "hello, " name)})
-
-(noema.registry/load! ["…/fixtures.edn"] '[my.ns])
-(noema.exec/exec :fn.demo/greet {:demo/name "Ada"})
+(reg/load! ["registry/fixtures.edn"] '[noema.demo-impl])
+(exec/exec :fn.demo/greet {:demo/name "Ada"})
+;; => {:demo/message "hello, Ada"}
 ```
 
 ## Public surface (v1)

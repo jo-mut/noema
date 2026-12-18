@@ -1,8 +1,8 @@
 # noema demo walkthrough
 
-This guide follows the Clojure demo at commit `a50a753`. It covers two examples that you can run independently.
+This guide follows the Clojure demo with EDN declarations. It covers two examples that you can run independently.
 
-- [The registry](#the-registry) shows how a Travel Garden, a read Activity and a Resources Acton can coexist as ordinary Clojure data. You can query them without running iNasisi.
+- [The registry](#the-registry) shows how a Travel Garden, a read Activity and a Resources Acton can coexist as portable EDN data. You can query them without running iNasisi.
 - [The function runtime](#the-function-runtime) follows a greeting from its EDN declaration to a running Clojure function. It also shows how to inspect dependencies, replace implementations in tests and check the declarations.
 - [The entry point](#the-entry-point) explains how the command line selects the examples and restores the registry.
 - [What the demo proves](#what-the-demo-proves) separates the working features from the planned integration.
@@ -22,7 +22,8 @@ Run these commands from the noema project root. No database or running Garden is
 
 | File | What to look for |
 | --- | --- |
-| [demo/noema/registry_demo.clj](../demo/noema/registry_demo.clj) | Three descriptors, two immutable registries and the summary returned by `walkthrough` |
+| [demo/registry/entities.edn](../demo/registry/entities.edn) | The three entity declarations |
+| [demo/noema/registry_demo.clj](../demo/noema/registry_demo.clj) | Loading, two immutable registries and the summary returned by `walkthrough` |
 | [demo/noema/demo_impl.clj](../demo/noema/demo_impl.clj) | The executable implementations of `greet` and `format-greeting` |
 | [demo/registry/fixtures.edn](../demo/registry/fixtures.edn) | The declarations that give the functions names, tags, inputs, outputs and dependencies |
 | [demo/noema/runtime_demo.clj](../demo/noema/runtime_demo.clj) | The command-line entry point and printed walkthrough |
@@ -34,43 +35,27 @@ The same word, *registry*, appears in both examples. In the first you pass an im
 
 ### 1. Read the declarations
 
-The namespace declaration gives `noema.registry` the local alias `reg`. The following three `def` forms bind maps to Vars named `travel`, `read-resource` and `resources`. Defining those maps alone does not register them.
+Open [entities.edn](../demo/registry/entities.edn). The file contains a vector of three maps. You can inspect or copy it without loading any Clojure namespace. The receiving application needs an EDN reader that understands keywords, sets and UUIDs. The file carries no executable code, credentials or live Garden state.
 
-```clojure
-(ns noema.registry-demo
-  "A Garden, an Activity and an Acton as ordinary Clojure data."
-  (:require [noema.registry :as reg]))
+```edn
+[{:noema.entity/id   #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
+  :noema.entity/key  :inasisi.garden/travel
+  :noema.entity/type :inasisi.type/garden
+  :noema.entity/tags #{:domain/travel}}
 
-(def travel
-  #:noema.entity{:id #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
-                 :key :inasisi.garden/travel
-                 :type :inasisi.type/garden
-                 :tags #{:domain/travel}})
+ {:noema.entity/id   #uuid "236ef283-ab96-420e-920c-76cae907b640"
+  :noema.entity/key  :inasisi.activity.resource/read
+  :noema.entity/type :inasisi.type/activity
+  :noema.entity/tags #{:domain/resources}}
 
-(def read-resource
-  #:noema.entity{:id #uuid "236ef283-ab96-420e-920c-76cae907b640"
-                 :key :inasisi.activity.resource/read
-                 :type :inasisi.type/activity
-                 :tags #{:domain/resources}})
-
-(def resources
-  {:noema.entity/id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
-   :noema.entity/key  :inasisi.acton/resources
-   :noema.entity/type :inasisi.type/acton
-   :noema.entity/tags #{:domain/resources}
-   :activities        #{:inasisi.activity.resource/read}})
+ {:noema.entity/id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
+  :noema.entity/key  :inasisi.acton/resources
+  :noema.entity/type :inasisi.type/acton
+  :noema.entity/tags #{:domain/resources}
+  :activities        #{:inasisi.activity.resource/read}}]
 ```
 
 #### The Travel Garden
-
-`#:noema.entity` is Clojure's namespaced map syntax. The reader expands its unqualified keys. The first map above is equivalent to the following form.
-
-```clojure
-{:noema.entity/id   #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
- :noema.entity/key  :inasisi.garden/travel
- :noema.entity/type :inasisi.type/garden
- :noema.entity/tags #{:domain/travel}}
-```
 
 | Field | Meaning in this example |
 | --- | --- |
@@ -87,18 +72,35 @@ The Garden descriptor lets us look up Travel. It contains no live resources, ins
 
 #### The Resources Acton
 
-The third map spells out the noema keys so it can also contain the existing iNasisi field `:activities`. If we wrote that field as `:activities` inside the namespaced shorthand, the reader would turn it into `:noema.entity/activities`.
+The third map contains both the qualified noema keys and the existing iNasisi field `:activities`. Writing the keys explicitly preserves their namespaces across EDN readers.
 
 The Acton explicitly lists `:inasisi.activity.resource/read`. Noema preserves that set. Reading it requires no separate relationship declaration. An Acton making a request can refer to an Activity and let iNasisi resolve the provider. A Bond describes a relationship between Gardens. There is only one Garden in this example.
 
 ### 2. Build and extend the registry
 
 ```clojure
-(def registry (reg/entities->registry [travel read-resource]))
-(def extended (reg/register registry resources))
+(ns noema.registry-demo
+  "Read portable EDN declarations and compare registries before and after adding Actons."
+  (:require [noema.registry :as reg]))
+
+(def declarations (reg/read-edn-entities "registry/entities.edn"))
+
+(defn- acton? [entity]
+  (= :inasisi.type/acton (:noema.entity/type entity)))
+
+(def registry (reg/entities->registry (remove acton? declarations)))
+(def extended (reduce reg/register registry (filter acton? declarations)))
+
+(def travel (reg/entity registry :inasisi.garden/travel))
+(def read-resource (reg/entity registry :inasisi.activity.resource/read))
+(def resources (reg/entity extended :inasisi.acton/resources))
 ```
 
-[entities->registry](../src/noema/registry.cljc) starts with an empty registry and applies `register` once per descriptor. In Clojure, `(reduce register empty-registry [travel read-resource])` passes the result of registering Travel into the call that registers the Activity.
+The namespace gives `noema.registry` the local alias `reg`. The demo alias puts `demo/` on the classpath, so `registry/entities.edn` resolves to the file above. The existing [reader](../src/noema/registry.cljc) parses EDN and checks that the top-level value is a vector.
+
+The private predicate `acton?` lets the demo show two stages regardless of file order. First, `remove` leaves the Garden and Activity for `entities->registry`. Then `filter` selects the Actons and `reduce` registers each one in turn, starting with the first registry. For a single registry containing everything, use `(reg/entities->registry declarations)`.
+
+The last three `def` forms give the loaded descriptors convenient REPL names. Edit the EDN file to change a declaration.
 
 Registration normalizes full UUID strings to UUID values, validates the descriptor, checks for conflicting identities and updates four maps. The [specs](../src/noema/specs.cljc) describe the accepted shapes.
 
@@ -182,7 +184,7 @@ At the bottom of the file, `(comment …)` holds forms you can evaluate individu
     (ex-data e)))
 ```
 
-Try changing a tag in the source. Evaluate `(require 'noema.registry-demo :reload)` and run `(demo/walkthrough)` again. Reloading rebuilds both registry values from the declarations.
+Try changing a tag in `demo/registry/entities.edn`. Evaluate `(require 'noema.registry-demo :reload)` and run `(demo/walkthrough)` again. Reloading rebuilds both registry values from the declarations.
 
 ## The function runtime
 
@@ -437,7 +439,7 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 
 | Working in this example | Still outside this example |
 | --- | --- |
-| Register typed Clojure maps, resolve UUIDs and keys, query by type and tag | Automatically discover entity maps from annotated `def` forms |
+| Read EDN descriptors, resolve UUIDs and keys, query by type and tag | Validate full iNasisi contracts through the existing adapters |
 | Discover annotated function Vars, invoke by name and substitute test implementations | Dispatch arbitrary entity types using their domain contracts |
 | Inspect the existing function graph and dependencies | Derive the live Garden's available Activities and routes |
 | Keep two independent registry values in memory | Persist registry state or authorize access across Gardens |

@@ -1,28 +1,18 @@
 (ns noema.registry-demo
-  "A Garden, an Activity and an Acton as ordinary Clojure data."
+  "Read portable EDN declarations and compare registries before and after adding Actons."
   (:require [noema.registry :as reg]))
 
-(def travel
-  #:noema.entity{:id #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
-                 :key :inasisi.garden/travel
-                 :type :inasisi.type/garden
-                 :tags #{:domain/travel}})
+(def declarations (reg/read-edn-entities "registry/entities.edn"))
 
-(def read-resource
-  #:noema.entity{:id #uuid "236ef283-ab96-420e-920c-76cae907b640"
-                 :key :inasisi.activity.resource/read
-                 :type :inasisi.type/activity
-                 :tags #{:domain/resources}})
+(defn- acton? [entity]
+  (= :inasisi.type/acton (:noema.entity/type entity)))
 
-(def resources
-  {:noema.entity/id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
-   :noema.entity/key  :inasisi.acton/resources
-   :noema.entity/type :inasisi.type/acton
-   :noema.entity/tags #{:domain/resources}
-   :activities        #{:inasisi.activity.resource/read}})
+(def registry (reg/entities->registry (remove acton? declarations)))
+(def extended (reduce reg/register registry (filter acton? declarations)))
 
-(def registry (reg/entities->registry [travel read-resource]))
-(def extended (reg/register registry resources))
+(def travel (reg/entity registry :inasisi.garden/travel))
+(def read-resource (reg/entity registry :inasisi.activity.resource/read))
+(def resources (reg/entity extended :inasisi.acton/resources))
 
 (defn walkthrough []
   (let [activity (reg/entity extended :inasisi.activity.resource/read)]
