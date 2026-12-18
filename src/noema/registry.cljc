@@ -1,30 +1,43 @@
 (ns noema.registry
-  "Entity maps + tag index. Portable load merge; Var attach is host-supplied."
+  "Immutable entity registries indexed by ID, semantic key, type and tag."
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.spec.alpha :as s]
             #?(:clj [clojure.java.io :as io])
             [noema.specs]))
 
-(defonce ^:private *registry
-  (atom {:noema.registry/entities {}
-         :noema.registry/tag->ids {}}))
+(def ^:private empty-registry
+  {:noema.registry/entities {}
+   :noema.registry/key->id {}
+   :noema.registry/type->ids {}
+   :noema.registry/tag->ids {}})
+
+(defonce ^:private *registry (atom empty-registry))
 
 (defn reset-registry!
   "Test helper — clear the global registry."
   []
-  (reset! *registry {:noema.registry/entities {}
-                     :noema.registry/tag->ids {}}))
+  (reset! *registry empty-registry))
 
-(defn- index-tags
-  [entities]
-  (reduce-kv
-   (fn [acc id e]
-     (reduce (fn [a t] (update a t (fnil conj #{}) id))
-             acc
-             (:noema.entity/tags e)))
-   {}
-   entities))
+(defn- canonical-id
+  [id]
+  (if (and (string? id) (= 36 (count id)))
+    (or (parse-uuid id) id)
+    id))
+
+(defn normalize-entity
+  "Normalize UUID strings before registry and static validation."
+  [entity]
+  (if (and (map? entity) (contains? entity :noema.entity/id))
+    (update entity :noema.entity/id canonical-id)
+    entity))
+
+(defn resolve-id
+  "Resolve a semantic key to its ID, leaving unknown references available for diagnostics."
+  [registry ref]
+  (if (keyword? ref)
+    (get-in registry [:noema.registry/key->id ref] ref)
+    (canonical-id ref)))
 
 (defn- validate-entity!
   [e]
@@ -34,17 +47,30 @@
                      :noema.entity/id (:noema.entity/id e)})))
   e)
 
+(defn register
+  "Return a new registry containing descriptor. IDs and semantic keys must
+  be unambiguous, including legacy keyword function IDs."
+  [registry descriptor]
+  (let [{:noema.entity/keys [id key type tags] :as entity}
+        (validate-entity! (normalize-entity descriptor))
+        taken? #(or (contains? (:noema.registry/entities registry) %)
+                    (contains? (:noema.registry/key->id registry) %))]
+    (when (taken? id)
+      (throw (ex-info "duplicate entity id" {:noema.entity/id id})))
+    (when (and key (or (= key id) (taken? key)))
+      (throw (ex-info "duplicate entity key" {:noema.entity/key key :noema.entity/id id})))
+    (let [registry (-> registry
+                       (assoc-in [:noema.registry/entities id] entity)
+                       (update-in [:noema.registry/type->ids type] (fnil conj #{}) id))
+          registry (if key (assoc-in registry [:noema.registry/key->id key] id) registry)]
+      (reduce (fn [r tag]
+                (update-in r [:noema.registry/tag->ids tag] (fnil conj #{}) id))
+              registry tags))))
+
 (defn entities->registry
-  "Build a registry map from a sequence of entity maps (no impl required)."
+  "Build an independent registry from descriptors without requiring implementations."
   [entity-seq]
-  (let [entities (into {}
-                       (map (fn [e]
-                              (let [e (validate-entity! e)
-                                    id (:noema.entity/id e)]
-                                [id e])))
-                       entity-seq)]
-    {:noema.registry/entities entities
-     :noema.registry/tag->ids (index-tags entities)}))
+  (reduce register empty-registry entity-seq))
 
 (defn read-edn-entities
   "Read a classpath-or-file EDN resource that is a vector of entity maps."
@@ -59,35 +85,34 @@
     data))
 
 (defn attach-impls
-  "Merge id→Var (or any impl) onto entities. Asserts 1:1 coverage of provided map
-  against entities that should have impls when `require-complete?` is true."
+  "Attach implementations by ID or semantic key. Only execution functions need
+  bindings. Reject unknown, non-function and duplicate targets in both modes."
   ([registry id->impl]
    (attach-impls registry id->impl true))
   ([registry id->impl require-complete?]
-   (let [entities (:noema.registry/entities registry)
-         entity-ids (set (keys entities))
-         impl-ids (set (keys id->impl))
-         missing-impl (when require-complete? (set/difference entity-ids impl-ids))
-         orphan-impl (set/difference impl-ids entity-ids)]
-     (when (seq missing-impl)
-       (throw (ex-info "entities missing impl" {:missing missing-impl})))
-     (when (seq orphan-impl)
-       (throw (ex-info "impls with no entity" {:orphan orphan-impl})))
-     (let [entities' (reduce-kv
-                      (fn [m id impl]
-                        (update m id assoc :noema.entity/impl impl))
-                      entities
-                      id->impl)]
-       (assoc registry
-              :noema.registry/entities entities'
-              :noema.registry/tag->ids (index-tags entities'))))))
+   (let [function-ids (get-in registry [:noema.registry/type->ids :noema.type/execution-function] #{})
+         bindings (reduce-kv
+                   (fn [m ref impl]
+                     (let [id (resolve-id registry ref)]
+                       (when (contains? m id)
+                         (throw (ex-info "duplicate implementation" {:noema.entity/id id})))
+                       (assoc m id impl)))
+                   {} id->impl)
+         impl-ids (set (keys bindings))
+         missing (when require-complete? (set/difference function-ids impl-ids))
+         orphan (set/difference impl-ids function-ids)]
+     (when (seq missing)
+       (throw (ex-info "entities missing impl" {:missing missing})))
+     (when (seq orphan)
+       (throw (ex-info "impls with no entity" {:orphan orphan})))
+     (reduce-kv (fn [r id impl]
+                  (assoc-in r [:noema.registry/entities id :noema.entity/impl] impl))
+                registry bindings))))
 
 (defn merge-registries
-  "Disjoint-ish union: later entity id wins; tag indexes rebuilt."
+  "Later IDs win. Rebuild indexes from the winners and reject ambiguous keys."
   [& regs]
-  (let [entities (apply merge (map :noema.registry/entities regs))]
-    {:noema.registry/entities entities
-     :noema.registry/tag->ids (index-tags entities)}))
+  (entities->registry (vals (apply merge (map :noema.registry/entities regs)))))
 
 (defn install!
   [registry]
@@ -97,15 +122,23 @@
 (defn current [] @*registry)
 
 (defn entity
+  "Look up a UUID, semantic key or legacy function ID. Return nil if absent."
   ([id] (entity (current) id))
   ([registry id]
-   (get-in registry [:noema.registry/entities id])))
+   (get-in registry [:noema.registry/entities (resolve-id registry id)])))
+
+(defn of-type
+  "Return the entities of a given type, or an empty vector."
+  ([type] (of-type (current) type))
+  ([registry type]
+   (mapv (:noema.registry/entities registry)
+         (get-in registry [:noema.registry/type->ids type]))))
 
 (defn tagged
   ([tag] (tagged (current) tag))
   ([registry tag]
-   (let [ids (get-in registry [:noema.registry/tag->ids tag] #{})]
-     (mapv #(entity registry %) ids))))
+   (mapv (:noema.registry/entities registry)
+         (get-in registry [:noema.registry/tag->ids tag]))))
 
 #?(:clj
    (defn- ns-source-vars

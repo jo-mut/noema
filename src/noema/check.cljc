@@ -3,7 +3,7 @@
   (:require [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.spec.alpha :as s]
-            [noema.specs]
+            [noema.registry :as reg]
             #?(:clj [clojure.java.io :as io])))
 
 (defn- slurp-path
@@ -33,7 +33,7 @@
                 :index i
                 :explain (s/explain-data :noema/entity e)
                 :entity e})))
-          data)))
+          (map reg/normalize-entity data))))
 
 (defn- form->source-id
   "Extract :noema.source/id from a defn form.
@@ -100,42 +100,48 @@
                      (into seen (conj unknown-kids id))))))))))
 
 (defn- dep-expansions
-  [entities]
+  [entities resolve-ref]
   (let [id->deps (into {}
                        (map (fn [e]
                               [(:noema.entity/id e)
-                               (set (:noema.entity/deps e))]))
+                               (into #{} (map resolve-ref) (:noema.entity/deps e))]))
                        entities)]
-    (into (sorted-map)
+    (into {}
           (map (fn [e]
                  (let [id (:noema.entity/id e)]
                    [id (expand-deps id->deps id)])))
           entities)))
 
+(defn- duplicates [refs]
+  (into #{} (keep (fn [[k n]] (when (> n 1) k))) (frequencies refs)))
+
 (defn check-paths
-  "Compare EDN entity ids to source/id occurrences, and report transitive
+  "Compare EDN function IDs and keys to source/id occurrences, and report transitive
   dep expansion per entity (declared closure + missing deps).
   `source-paths` may be empty — then source matching is skipped."
   [edn-paths source-paths]
   (let [edn-results (mapcat (fn [p] (entity-results (read-edn p) p)) edn-paths)
         errors (filterv :noema.check/error edn-results)
         entities (into [] (comp (filter :ok) (map :entity)) edn-results)
-        edn-ids (into #{} (map :noema.entity/id) entities)
+        ids (map :noema.entity/id entities)
+        dup-edn (duplicates ids)
+        aliases (keep :noema.entity/key entities)
+        dup-keys (set/union (duplicates aliases) (set/intersection (set ids) (set aliases)))
+        registry (when-not (or (seq dup-edn) (seq dup-keys))
+                   (reg/entities->registry entities))
+        resolve-ref #(reg/resolve-id registry %)
+        edn-ids (get-in registry [:noema.registry/type->ids :noema.type/execution-function] #{})
         src (mapcat source-ids-in-file source-paths)
-        src-ids (into #{} (map :id) src)
-        missing-src (when (seq source-paths) (set/difference edn-ids src-ids))
-        orphan-src (when (seq source-paths) (set/difference src-ids edn-ids))
-        dup-edn (->> entities
-                     (map :noema.entity/id)
-                     frequencies
-                     (filter (fn [[_ n]] (> n 1)))
-                     (map first)
-                     set)
-        expansions (dep-expansions entities)
-        missing-deps (into {}
-                           (keep (fn [[id {:noema.check/keys [missing]}]]
-                                   (when (seq missing) [id missing])))
-                           expansions)
+        src-ids (into #{} (map (comp resolve-ref :id)) src)
+        match? (and registry (seq source-paths))
+        missing-src (when match? (set/difference edn-ids src-ids))
+        orphan-src (when match? (set/difference src-ids edn-ids))
+        expansions (dep-expansions entities resolve-ref)
+        missing-deps (when registry
+                       (into {}
+                             (keep (fn [[id {:noema.check/keys [missing]}]]
+                                     (when (seq missing) [id missing])))
+                             expansions))
         errors (cond-> errors
                  (seq missing-src)
                  (conj {:noema.check/error :entity-without-source
@@ -146,6 +152,9 @@
                  (seq dup-edn)
                  (conj {:noema.check/error :duplicate-entity-ids
                         :ids dup-edn})
+                 (seq dup-keys)
+                 (conj {:noema.check/error :duplicate-entity-keys
+                        :keys dup-keys})
                  (seq missing-deps)
                  (conj {:noema.check/error :missing-deps
                         :noema.check/by-entity missing-deps}))

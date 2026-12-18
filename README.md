@@ -1,8 +1,44 @@
 # noema
 
-Small Atlas-like semantic runtime: name functions as entities, declare them in EDN, attach impls via `^{:noema.source/id …}` on `defn`, invoke with `(exec id arg)`, and project declarations into a typed property multigraph `G = (V, E, λ)`.
+Register Clojure maps by UUID and find them by semantic key, type or tag.
+Execution functions can also use the existing EDN loader and Var bindings.
 
-## Quick shape
+## Registry
+
+```clojure
+(require '[noema.registry :as reg])
+
+(def read-activity
+  #:noema.entity{:id #uuid "236ef283-ab96-420e-920c-76cae907b640"
+                 :key :activity/read
+                 :type :example/activity
+                 :tags #{:example/resources}
+                 :ref :contracts/read})
+
+(def registry (reg/entities->registry [read-activity]))
+
+(reg/entity registry :activity/read)   ;; read-activity
+(reg/entity registry "236ef283-ab96-420e-920c-76cae907b640")
+(reg/of-type registry :example/activity)  ;; [read-activity]
+(reg/tagged registry :example/resources)  ;; [read-activity]
+```
+
+The registry accepts UUIDs or full UUID strings and stores native UUIDs.
+Types are keywords. A semantic key is optional. Domain fields such as
+`:noema.entity/ref` pass through unchanged.
+
+`(reg/register registry descriptor)` returns a new registry. Neither it nor
+`entities->registry` changes the installed registry. Registration rejects
+duplicate IDs, duplicate keys and keys that collide with legacy keyword IDs.
+When merging registries, the last descriptor for an ID wins. Distinct IDs
+cannot share a key in the merged registry.
+
+## Execution functions
+
+Existing functions may keep keyword IDs. The loader requires implementations
+only for entities of type `:noema.type/execution-function`. A Var may reference
+a function's ID or semantic key. The current graph builder still expects a
+function-only registry with keyword IDs.
 
 ```clojure
 ;; EDN — vector of entity maps
@@ -30,7 +66,8 @@ Small Atlas-like semantic runtime: name functions as entities, declare them in E
 |----|------|
 | `noema.registry/load!` | EDN + source/id vars → registry |
 | `noema.graph/build-graph` | registry → property multigraph |
-| `noema.registry/entity` / `tagged` | lookup |
+| `noema.registry/entities->registry` / `register` | build or extend an immutable registry |
+| `noema.registry/entity` / `of-type` / `tagged` | lookup by ID, key, type or tag |
 | `noema.exec/exec` | named invoke (CLJ) |
 | `noema.rules/apply-rules!` | categorical select + when/then |
 | `noema.check/check-paths` | static check (bb / JVM) |

@@ -33,3 +33,26 @@
                                :noema.check/missing]))))
       (finally
         (.delete f)))))
+
+(deftest mixed-registry-source-check
+  (let [f (java.io.File/createTempFile "noema-check" ".edn")
+        path (.getAbsolutePath f)
+        id (random-uuid)
+        entities [{:noema.entity/id (random-uuid)
+                   :noema.entity/type :example/activity}
+                  {:noema.entity/id (str id)
+                   :noema.entity/key :fn.demo/greet
+                   :noema.entity/type :noema.type/execution-function}
+                  {:noema.entity/id :fn.demo/format
+                   :noema.entity/type :noema.type/execution-function
+                   :noema.entity/deps #{:fn.demo/greet}}]]
+    (try
+      (spit f (pr-str entities))
+      (let [report (check/check-paths [path] ["test/noema/demo_impl.clj"])]
+        (is (empty? (:noema.check/errors report)))
+        (is (= #{id} (get-in report [:noema.check/dep-expansion :fn.demo/format
+                                     :noema.check/direct]))))
+      (spit f (pr-str (assoc-in entities [0 :noema.entity/key] :fn.demo/greet)))
+      (is (= [{:noema.check/error :duplicate-entity-keys :keys #{:fn.demo/greet}}]
+             (:noema.check/errors (check/check-paths [path] []))))
+      (finally (.delete f)))))

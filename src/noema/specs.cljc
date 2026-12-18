@@ -16,8 +16,9 @@
 
 ;; --- entity ----------------------------------------------------------------
 
-(s/def :noema.entity/id keyword?)
-(s/def :noema.entity/type #{:noema.type/execution-function})
+(s/def :noema.entity/id (some-fn uuid? keyword?))
+(s/def :noema.entity/key keyword?)
+(s/def :noema.entity/type keyword?)
 (s/def :noema.entity/tags (s/coll-of keyword? :kind set?))
 (s/def :noema.entity/docs string?)
 (s/def :noema.entity/context (s/coll-of keyword? :kind vector?))
@@ -27,14 +28,17 @@
 (s/def :noema.entity/impl any?)
 
 (s/def :noema/entity
-  (s/keys :req [:noema.entity/id
-                :noema.entity/type]
-          :opt [:noema.entity/tags
-                :noema.entity/docs
-                :noema.entity/context
-                :noema.entity/response
-                :noema.entity/deps
-                :noema.entity/impl]))
+  (s/and
+   (s/keys :req [:noema.entity/id :noema.entity/type]
+           :opt [:noema.entity/key
+                 :noema.entity/tags
+                 :noema.entity/docs
+                 :noema.entity/context
+                 :noema.entity/response
+                 :noema.entity/deps
+                 :noema.entity/impl])
+   (fn [{:noema.entity/keys [id type]}]
+     (or (uuid? id) (= type :noema.type/execution-function)))))
 
 ;; --- edge ------------------------------------------------------------------
 
@@ -67,9 +71,17 @@
 (s/def :noema.registry/tag->ids
   (s/map-of keyword? (s/coll-of :noema.entity/id :kind set?)))
 
+(s/def :noema.registry/type->ids
+  (s/map-of :noema.entity/type (s/coll-of :noema.entity/id :kind set?)))
+
+(s/def :noema.registry/key->id
+  (s/map-of :noema.entity/key :noema.entity/id))
+
 (s/def :noema/registry
   (s/keys :req [:noema.registry/entities
-                :noema.registry/tag->ids]))
+                :noema.registry/tag->ids
+                :noema.registry/type->ids
+                :noema.registry/key->id]))
 
 (s/def :noema.graph/vertices
   (s/map-of :noema.vertex/id map?))

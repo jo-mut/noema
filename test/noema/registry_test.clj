@@ -1,5 +1,6 @@
 (ns noema.registry-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.spec.alpha :as s]
+            [clojure.test :refer [deftest is testing]]
             [noema.registry :as reg]
             [noema.graph :as graph]
             [noema.query :as q]
@@ -58,3 +59,98 @@
         (is (= #{:fn.demo/format} (:noema.check/direct greet)))
         (is (= #{:fn.demo/format} (:noema.check/expanded greet)))
         (is (empty? (:noema.check/missing greet)))))))
+
+(def read-id #uuid "236ef283-ab96-420e-920c-76cae907b640")
+
+(def read-activity
+  {:noema.entity/id read-id
+   :noema.entity/key :activity/read
+   :noema.entity/type :example/activity
+   :noema.entity/tags #{:example/resources}
+   :noema.entity/ref :contracts/read})
+
+(def keep-activity
+  {:noema.entity/id #uuid "674fb7f5-f2b4-40b5-a06b-5302bb5c49e1"
+   :noema.entity/type :example/activity
+   :noema.entity/tags #{:example/resources}})
+
+(def legacy-function
+  {:noema.entity/id :fn/read
+   :noema.entity/type :noema.type/execution-function})
+
+(deftest independent-registries
+  (let [base (reg/entities->registry [read-activity])
+        extended (reg/register base keep-activity)]
+    (is (s/valid? :noema/registry extended))
+    (is (= read-activity (reg/entity base read-id)))
+    (is (= read-activity (reg/entity base (str read-id))))
+    (is (= read-activity (reg/entity base :activity/read)))
+    (is (nil? (reg/entity base (:noema.entity/id keep-activity))))
+    (is (= [read-activity] (reg/of-type base :example/activity)))
+    (is (= #{read-activity keep-activity}
+           (set (reg/of-type extended :example/activity))
+           (set (reg/tagged extended :example/resources))))
+    (is (= [] (reg/of-type base :unknown/type)))
+    (is (= [] (reg/tagged base :unknown/tag)))
+    (is (nil? (reg/entity base :unknown/key)))))
+
+(deftest installed-registry
+  (let [previous (reg/current)]
+    (try
+      (reg/install! (reg/entities->registry [legacy-function read-activity]))
+      (is (= read-activity (reg/entity :activity/read)))
+      (is (= [read-activity] (reg/of-type :example/activity)))
+      (is (= [legacy-function] (reg/of-type :noema.type/execution-function)))
+      (reg/reset-registry!)
+      (is (= (reg/entities->registry []) (reg/current)))
+      (finally (reg/install! previous)))))
+
+(deftest invalid-registration
+  (doseq [bad [nil 42 (dissoc read-activity :noema.entity/id)
+               (dissoc read-activity :noema.entity/type)
+               (assoc read-activity :noema.entity/type "activity")
+               (assoc read-activity :noema.entity/id :activity/read)
+               (assoc read-activity :noema.entity/id "1-1-1-1-1")
+               (assoc read-activity :noema.entity/key "read")]]
+    (is (thrown? clojure.lang.ExceptionInfo (reg/entities->registry [bad]))))
+  (testing "ID, semantic key and legacy ID conflicts in either order"
+    (doseq [pair [[read-activity (assoc read-activity :noema.entity/id (str read-id))]
+                  [read-activity (assoc keep-activity :noema.entity/key :activity/read)]
+                  [legacy-function (assoc read-activity :noema.entity/key :fn/read)]
+                  [legacy-function legacy-function]]
+            entries [pair (reverse pair)]]
+      (is (thrown? clojure.lang.ExceptionInfo (reg/entities->registry entries))))))
+
+(deftest merge-reindexes-the-winning-descriptor
+  (let [newer (assoc read-activity
+                     :noema.entity/key :tool/read
+                     :noema.entity/type :example/tool
+                     :noema.entity/tags #{:tool})
+        merged (reg/merge-registries (reg/entities->registry [read-activity])
+                                     (reg/entities->registry [newer]))]
+    (is (= newer (reg/entity merged read-id) (reg/entity merged :tool/read)))
+    (is (= [newer] (reg/of-type merged :example/tool)))
+    (is (= [newer] (reg/tagged merged :tool)))
+    (is (nil? (reg/entity merged :activity/read)))
+    (is (empty? (reg/of-type merged :example/activity)))
+    (is (empty? (reg/tagged merged :example/resources)))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (reg/merge-registries merged
+                                       (reg/entities->registry
+                                        [(assoc keep-activity :noema.entity/key :tool/read)]))))))
+
+(deftest bindings-are-for-functions-only
+  (let [f (assoc legacy-function
+                 :noema.entity/id (str read-id)
+                 :noema.entity/key :fn/read)
+        registry (reg/entities->registry [f keep-activity])
+        bound (reg/attach-impls registry {:fn/read identity})]
+    (is (= {:ok 1} (exec/exec bound read-id {:ok 1})))
+    (is (= {:ok 2} (exec/exec bound :fn/read {:ok 2})))
+    (is (= [keep-activity] (reg/of-type bound :example/activity)))
+    (is (thrown? clojure.lang.ExceptionInfo (reg/attach-impls registry {})))
+    (is (thrown? clojure.lang.ExceptionInfo (reg/attach-impls registry {:fn/missing identity} false)))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (reg/attach-impls registry {(:noema.entity/id keep-activity) identity} false)))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (reg/attach-impls registry {read-id identity :fn/read identity})))))
