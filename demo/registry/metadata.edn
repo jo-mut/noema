@@ -1,10 +1,10 @@
-[{:key :read
+[{:name :read
   :type :execution-function
   :docs "Read metadata about a video."
   :context [:resource]
   :response [:metadata]}
 
- {:key :resources
+ {:name :resources
   :type :acton
   :activities #{:read-resource}
   :behavior {:handler :read}}]

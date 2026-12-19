@@ -17,10 +17,10 @@
     (is (= bound (reg/bind-sources data '[noema.demo-impl])))
     ;; A fresh load assigns new IDs only to declarations that omit them.
     (is (= (reg/entity bound :read) (reg/entity again :read)))
-    (doseq [key [:greet :format]]
-      (let [a (reg/entity bound key)
-            b (reg/entity again key)]
-        (is (= (:id a) (reg/resolve-id data :execution-function key)))
+    (doseq [name [:greet :format]]
+      (let [a (reg/entity bound name)
+            b (reg/entity again name)]
+        (is (= (:id a) (reg/resolve-id data :execution-function name)))
         (is (not= (:id a) (:id b)))
         (is (= (dissoc a :id) (dissoc b :id)))))
     (is (= (reg/entity data :resources)
@@ -52,7 +52,9 @@
         source (first (check/source-ids-in-file "demo/noema/video.clj"))]
     (is (uuid? (:id function)))
     (is (= #'video/read-video (:impl function)))
-    (is (= :read (:id source) (:id metadata)))
+    (is (= :read (:name function) (:id source) (:id metadata)))
+    (is (= 'read-video (:name metadata)))
+    (is (= #{(:id function)} (get-in registry [:name->type->ids :read :execution-function])))
     (is (= :video (:impl metadata) (:impl source)))
     (is (= "1.0.0" (:version metadata) (:version source)))
     (is (not (contains? function :version)))))
@@ -72,7 +74,7 @@
   (let [file (java.io.File/createTempFile "noema-loading" ".edn")
         path (.getAbsolutePath file)]
     (try
-      (doseq [text ["[{:type :execution-function :key :x :impl :x}]"
+      (doseq [text ["[{:type :execution-function :name :x :impl :x}]"
                     "[] []"
                     "[#=(throw (Exception.))]"]]
         (spit file text)

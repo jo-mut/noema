@@ -14,7 +14,7 @@
        (catch clojure.lang.ExceptionInfo e (:error (ex-data e)))))
 
 (defn- release [v]
-  {:type :acton :key :resources :version v})
+  {:type :acton :name :resources :version v})
 
 (deftest selection
   (let [vs ["2.0.0" "3.0.0-rc.1" "1.10.0" "1.2.0" "0.2.4" "0.3.0" "0.0.3" "0.0.4"]]
@@ -31,7 +31,7 @@
 
 (deftest one-identity-many-releases
   (let [base (reg/register-type (reg/entities->registry [])
-                                {:key :acton :versioning :version
+                                {:name :acton :versioning :version
                                  :invoke (fn [e _] (:version e))})
         a (reg/register base (assoc (release "1.0.0") :tags #{:old}))
         pin (reg/resolve-version a :acton :resources "^1.0.0")
@@ -72,9 +72,9 @@
 
 (deftest version-policies-and-revisions
   (let [base (-> (reg/entities->registry [])
-                 (reg/register-type {:key :garden :versioning :revision})
-                 (reg/register-type {:key :temporary :versioning :none}))
-        garden {:type :garden :key :travel :revision 0}
+                 (reg/register-type {:name :garden :versioning :revision})
+                 (reg/register-type {:name :temporary :versioning :none}))
+        garden {:type :garden :name :travel :revision 0}
         a (reg/register base garden)
         b (reg/register a (assoc garden :revision 1))]
     (is (= 1 (:revision (reg/entity b :travel))))
@@ -84,7 +84,7 @@
     (is (= :invalid-entity (error #(reg/register base (dissoc garden :revision)))))
     (is (= :invalid-entity (error #(reg/register base (assoc garden :type :temporary)))))
     (is (= :invalid-entity (error #(reg/register a (assoc garden :revision -1)))))
-    (is (= :invalid-type (error #(reg/register-type base {:key :x :versioning :bad}))))))
+    (is (= :invalid-type (error #(reg/register-type base {:name :x :versioning :bad}))))))
 
 (deftest merged-histories
   (let [id (random-uuid)
@@ -96,7 +96,7 @@
     (is (= :version-conflict (error #(reg/merge-registries a c))))
     (is (= "1.0.0" (:version (reg/resolve-version r :acton id "^1.0.0"))))
     (is (= "2.0.0" (:version (reg/entity r id))))
-    (is (= :ambiguous-key
+    (is (= :ambiguous-name
            (error #(reg/resolve-version (reg/merge-registries r (reg/entities->registry [(release "1.2.0")]))
                                         :acton :resources :latest))))))
 
@@ -125,8 +125,15 @@
                                                        "demo/noema/versions_demo.clj"])))))
       (finally (.delete file)))))
 
+(deftest versioned-bindings-by-name
+  (let [ref {:name :read :version "1.0.0"}
+        r (reg/entities->registry [(assoc ref :type :execution-function)])
+        bound (reg/attach-impls r {ref identity})]
+    (is (= (:id (reg/entity r ref)) (reg/resolve-id r :execution-function :read)))
+    (is (= {:name "Ada"} (exec/exec bound ref {:name "Ada"})))))
+
 (deftest implementation-matching
-  (let [f {:type :execution-function :key :read :version "1.0.0"}
+  (let [f {:type :execution-function :name :read :version "1.0.0"}
         r (reg/entities->registry [f])]
     (is (= {:video "one"}
            (exec/exec (reg/bind-sources r '[noema.video noema.versions-demo])
@@ -157,7 +164,7 @@
 
 (deftest revision-publishing-does-not-roll-back
   (let [file (java.io.File/createTempFile "noema-revision-" ".edn")
-        garden {:type :garden :key :travel :revision 4}]
+        garden {:type :garden :name :travel :revision 4}]
     (try
       (spit file "[]")
       (let [original (reg/publish! [garden] file)

@@ -5,7 +5,7 @@
 
 ;; Entities use UUIDs for identity and simple keywords for local references.
 (s/def ::id uuid?)
-(s/def ::key simple-keyword?)
+(s/def ::name simple-keyword?)
 (s/def ::type simple-keyword?)
 (s/def ::tags (s/coll-of simple-keyword? :kind set?))
 (s/def ::docs string?)
@@ -20,7 +20,7 @@
 
 (s/def ::entity
   (s/and (s/keys :req-un [::id ::type]
-                 :opt-un [::key ::tags ::docs ::version ::revision])
+                 :opt-un [::name ::tags ::docs ::version ::revision])
          #(not (and (:version %) (:revision %)))
          #(every? simple-keyword? (keys %))))
 
@@ -40,21 +40,21 @@
 (s/def ::schema (some-fn function? s/spec?))
 (s/def ::invoke function?)
 (s/def ::type-definition
-  (s/and (s/keys :req-un [::key] :opt-un [::schema ::invoke ::versioning])
+  (s/and (s/keys :req-un [::name] :opt-un [::schema ::invoke ::versioning])
          #(every? simple-keyword? (keys %))))
-(s/def ::types (s/map-of ::key ::type-definition))
+(s/def ::types (s/map-of ::name ::type-definition))
 
 (s/def ::entities (s/map-of ::id ::entity))
 (s/def ::versions (s/map-of ::id (s/map-of ::version ::entity)))
 (s/def ::ids (s/coll-of ::id :kind set?))
 (s/def ::tag->ids (s/map-of simple-keyword? ::ids))
 (s/def ::type->ids (s/map-of ::type ::ids))
-(s/def ::key->type->ids (s/map-of ::key ::type->ids))
+(s/def ::name->type->ids (s/map-of ::name ::type->ids))
 
 (s/def ::registry
-  (s/keys :req-un [::types ::entities ::versions ::tag->ids ::type->ids ::key->type->ids]))
+  (s/keys :req-un [::types ::entities ::versions ::tag->ids ::type->ids ::name->type->ids]))
 
-;; A dependency may still refer to a missing function by key.
+;; A dependency may still refer to a missing function by name.
 (s/def ::vertex-id
   (s/and (s/tuple #{:fn :data :tag} ::ref-id)
          (fn [[kind id]] (or (= kind :fn) (simple-keyword? id)))))

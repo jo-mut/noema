@@ -1,15 +1,15 @@
 [{:id   #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
-  :key  :travel
+  :name :travel
   :type :garden
   :tags #{:travel}}
 
  {:id   #uuid "236ef283-ab96-420e-920c-76cae907b640"
-  :key  :read
+  :name :read
   :type :activity
   :tags #{:resources}}
 
  {:id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
-  :key  :resources
+  :name :resources
   :type :acton
   :tags #{:resources}
   :activities #{:read}}]

@@ -44,23 +44,27 @@ The registry and binding examples pass immutable maps to each lookup. The functi
 
 ## The registry
 
+See [Registry design](registry-design.md) for a complete lookup by name,
+the role of each index, and runnable examples of version selection and
+two publishers sharing the same function name.
+
 ### 1. Read the declarations
 
 Open [entities.edn](../demo/registry/entities.edn). The file contains a vector of three maps. You can inspect or copy it without loading any Clojure namespace. The receiving application needs an EDN reader that understands keywords, sets and UUIDs. The file carries no executable code, credentials or live Garden state.
 
 ```edn
 [{:id   #uuid "b8d442ea-5ed4-4497-ba88-dcafea102a4b"
-  :key  :travel
+  :name :travel
   :type :garden
   :tags #{:travel}}
 
  {:id   #uuid "236ef283-ab96-420e-920c-76cae907b640"
-  :key  :read
+  :name :read
   :type :activity
   :tags #{:resources}}
 
  {:id   #uuid "43ee4dfa-5be6-497f-81b2-ff68da246ae1"
-  :key  :resources
+  :name :resources
   :type :acton
   :tags #{:resources}
   :activities #{:read}}]
@@ -71,7 +75,7 @@ Open [entities.edn](../demo/registry/entities.edn). The file contains a vector o
 | Field | Meaning in this example |
 | --- | --- |
 | `:id` | The stable identity. `#uuid` reads a native UUID. Using a fixed value keeps the identity stable across namespace reloads. This demo creates no account or cryptographic keys. |
-| `:key` | An optional readable name. The registry resolves this keyword within its entity type. |
+| `:name` | An optional readable name. The registry resolves this keyword within its entity type. |
 | `:type` | A keyword supplied by the application. Noema can index it without knowing how to build a Garden. |
 | `:tags` | A set of keywords for grouping entities across types. The `#{…}` syntax denotes a set. |
 
@@ -113,7 +117,7 @@ The private predicate `acton?` lets the demo show two stages regardless of file 
 
 The last three `def` forms give the loaded descriptors convenient REPL names. Edit the EDN file to change a declaration.
 
-These examples supply fixed IDs so the lookups are reproducible. You can omit the ID when the declaration supplies a key. Registration then generates a fresh UUID in memory. Use `reg/publish!` to keep that UUID across runs. The [publication demo](../demo/README.md#two-publishers-one-name) shows how two developers can each name a function `:read` and run both in a combined registry.
+These examples supply fixed IDs so the lookups are reproducible. You can omit the ID when the declaration supplies a name. Registration then generates a fresh UUID in memory. Use `reg/publish!` to keep that UUID across runs. The [publication demo](../demo/README.md#two-publishers-one-name) shows how two developers can each name a function `:read` and run both in a combined registry.
 
 Registration normalizes full UUID strings to UUID values, validates the descriptor, checks for conflicting identities and updates the appropriate indexes. The [specs](../src/noema/specs.cljc) describe the accepted shapes.
 
@@ -121,13 +125,13 @@ Registration normalizes full UUID strings to UUID values, validates the descript
 | --- | --- | --- |
 | `:entities` | UUID | Current entity map |
 | `:versions` | UUID | Release string to descriptor, including historical releases |
-| `:key->type->ids` | Semantic key | Map from entity type to a set of IDs |
+| `:name->type->ids` | Local name | Map from entity type to a set of IDs |
 | `:type->ids` | Type | Set of matching IDs |
 | `:tag->ids` | Tag | Set of matching IDs |
 
-A separate `:types` map holds the host’s trusted type definitions. Looking up `:travel` uses the key index to get the UUID, then uses that UUID to get the Garden. Looking up a UUID goes straight to the entity map.
+A separate `:types` map holds the host’s trusted type definitions. Looking up `:travel` uses the name index to get the UUID, then uses that UUID to get the Garden. Looking up a UUID goes straight to the entity map.
 
-If several types use the same key, supply the type as in `(reg/entity demo/extended :garden :travel)`. A key-only lookup raises an ambiguity error with the candidate types and IDs. The [demo guide](../demo/README.md#same-key-different-types) shows how to reproduce this. A function implementation is always resolved in the execution-function scope.
+If several types use the same name, supply the type as in `(reg/entity demo/extended :garden :travel)`. A name-only lookup raises an ambiguity error with the candidate types and IDs. The [demo guide](../demo/README.md#same-name-different-types) shows how to reproduce this. A function implementation is always resolved in the execution-function scope.
 
 `register` returns a new registry. Both values remain available.
 
@@ -145,11 +149,11 @@ Neither call changes the globally installed registry. Registering Resources make
 ```clojure
 (defn walkthrough []
   (let [activity (reg/entity extended :read)]
-    {:garden (:key (reg/entity extended (:id travel)))
-     :same-activity-by-id-and-key? (= activity (reg/entity extended (:id read-resource)))
-     :actons-before (mapv :key (reg/of-type registry :acton))
-     :actons-after (mapv :key (reg/of-type extended :acton))
-     :resource-entities (sort (map :key (reg/tagged extended :resources)))
+    {:garden (:name (reg/entity extended (:id travel)))
+     :same-activity-by-id-and-name? (= activity (reg/entity extended (:id read-resource)))
+     :actons-before (mapv :name (reg/of-type registry :acton))
+     :actons-after (mapv :name (reg/of-type extended :acton))
+     :resource-entities (sort (map :name (reg/tagged extended :resources)))
      :declared-activities (:activities (reg/entity extended :resources))}))
 ```
 
@@ -157,7 +161,7 @@ Neither call changes the globally installed registry. Registering Resources make
 
 ```clojure
 {:garden :travel,
- :same-activity-by-id-and-key? true,
+ :same-activity-by-id-and-name? true,
  :actons-before [],
  :actons-after [:resources],
  :resource-entities
@@ -167,11 +171,11 @@ Neither call changes the globally installed registry. Registering Resources make
 
 | Result key | How the expression works |
 | --- | --- |
-| `:garden` | `(:id travel)` extracts the UUID. `reg/entity` retrieves the descriptor. Applying `:key` to that map returns its readable name. Keywords work as lookup functions in Clojure. |
-| `:same-activity-by-id-and-key?` | `=` compares the Activity fetched by keyword with the one fetched by UUID. |
-| `:actons-before` | `reg/of-type` queries the original registry. `mapv` extracts the keys into a vector. It is empty because that registry has no Acton. |
+| `:garden` | `(:id travel)` extracts the UUID. `reg/entity` retrieves the descriptor. Applying `:name` to that map returns its readable name. Keywords work as lookup functions in Clojure. |
+| `:same-activity-by-id-and-name?` | `=` compares the Activity fetched by keyword with the one fetched by UUID. |
+| `:actons-before` | `reg/of-type` queries the original registry. `mapv` extracts the names into a vector. It is empty because that registry has no Acton. |
 | `:actons-after` | The same query against `extended` returns the Resources Acton. |
-| `:resource-entities` | `reg/tagged` finds both types. `map` extracts their keys and `sort` gives predictable display order because sets have no guaranteed iteration order. |
+| `:resource-entities` | `reg/tagged` finds both types. `map` extracts their names and `sort` gives predictable display order because sets have no guaranteed iteration order. |
 | `:declared-activities` | The final lookup reads the Acton's own `:activities` set. It tells us what the Acton advertises. It cannot tell us whether Travel currently serves it. |
 
 ### 4. Try the lookups in a REPL
@@ -190,8 +194,8 @@ At the bottom of the file, `(comment …)` holds forms you can evaluate individu
 (reg/of-type demo/extended :activity)
 (reg/tagged demo/extended :resources)
 
-;; Examine the key index directly.
-(get-in demo/extended [:key->type->ids :travel :garden])
+;; Examine the name index directly.
+(get-in demo/extended [:name->type->ids :travel :garden])
 
 ;; A duplicate registration fails without modifying either registry.
 (try
@@ -208,7 +212,7 @@ Run `clojure -M:demo bindings`. The [Phase 2 example](../demo/noema/runtime_demo
 
 1. `(reg/load-registry ["registry/video.edn"])` reads [two declarations](../demo/registry/video.edn). The Acton names its handler `:read`. The function receives a UUID in memory. A published file would supply its saved UUID.
 2. `(reg/bind-sources data '[noema.video])` scans the public Vars of the [trusted namespace](../demo/noema/video.clj). It matches `:id :read` against the execution function. It returns a registry with the Var attached. The original data remains available.
-3. The demo reads the Acton's `[:behavior :handler]`, resolves that key to the function UUID and calls `exec` with the local registry. This example handles the Acton fields in the demo code. Noema itself only needs the function reference.
+3. The demo reads the Acton's `[:behavior :handler]`, resolves that name to the function UUID and calls `exec` with the local registry. This example handles the Acton fields in the demo code. Noema itself only needs the function reference.
 4. The summary shows the handler, the bound implementation’s metadata and the function result.
 
 ```clojure
@@ -350,10 +354,10 @@ Open [demo_impl.clj](../demo/noema/demo_impl.clj). This is the entire executable
 
 ### The two function declarations
 
-[fixtures.edn](../demo/registry/fixtures.edn) contains a vector of two maps. Each function declares a local key. Loading the file assigns each function a UUID. The Var metadata uses the local key so neither developer has to copy a UUID into code.
+[fixtures.edn](../demo/registry/fixtures.edn) contains a vector of two maps. Each function declares a local name. Loading the file assigns each function a UUID. The Var metadata uses the local name so neither developer has to copy a UUID into code.
 
 ```clojure
-[{:key      :greet
+[{:name     :greet
   :type     :execution-function
   :tags     #{:hello :query}
   :docs     "Greet someone by name."
@@ -361,7 +365,7 @@ Open [demo_impl.clj](../demo/noema/demo_impl.clj). This is the entire executable
   :response [:message]
   :deps     #{:format}}
 
- {:key      :format
+ {:name     :format
   :type     :execution-function
   :tags     #{:hello :internal}
   :docs     "Format a greeting string."
@@ -370,7 +374,9 @@ Open [demo_impl.clj](../demo/noema/demo_impl.clj). This is the entire executable
   :deps     #{}}]
 ```
 
-Both declarations accept `:name` and produce `:message`. Both carry `:hello`. Their differences explain three later results.
+The top-level `:name` identifies the function, either `:greet` or `:format`.
+Inside `:context`, `:name` identifies an input field, such as the string
+`"Ada"` in `{:name "Ada"}`. Both declarations produce `:message`. Both carry `:hello`. Their differences explain three later results.
 
 - `greet` also carries `:query`. Its dependency set names `:format`.
 - `format` carries `:internal`. Its empty set `#{}` means it declares no dependencies.
@@ -395,12 +401,12 @@ The following REPL snippets build on one another. Run them in order in a fresh R
 (def previous (reg/current))
 (def functions (reg/load! ["registry/fixtures.edn"] '[noema.demo-impl]))
 
-(keys (:key->type->ids functions))
+(keys (:name->type->ids functions))
 (:impl (reg/entity :greet))
 ;; => #'noema.demo-impl/greet
 
-(defn key-for [id] (:key (reg/entity functions id)))
-(set (map key-for (get-in functions [:tag->ids :hello])))
+(defn name-for [id] (:name (reg/entity functions id)))
+(set (map name-for (get-in functions [:tag->ids :hello])))
 ;; => #{:greet :format}
 ```
 
@@ -413,11 +419,11 @@ The quote on `'[noema.demo-impl]` passes a vector of namespace symbols as data. 
 ```clojure
 (def g (graph/build-graph functions))
 (count (:edges g))  ; 9
-(set (map key-for (q/consumers-of g :name)))     ; #{:format :greet}
-(set (map key-for (q/producers-of g :message)))  ; #{:format :greet}
+(set (map name-for (q/consumers-of g :name)))     ; #{:format :greet}
+(set (map name-for (q/producers-of g :message)))  ; #{:format :greet}
 (def format-id (reg/resolve-id functions :format))
-(set (map key-for (q/blast-radius g format-id))) ; #{:greet}
-(mapv (comp key-for second) (topo/topological-order g)) ; [:format :greet]
+(set (map name-for (q/blast-radius g format-id))) ; #{:greet}
+(mapv (comp name-for second) (topo/topological-order g)) ; [:format :greet]
 ```
 
 The [graph builder](../src/noema/graph.cljc) derives nine directed edges from the two declarations.
@@ -436,11 +442,11 @@ The demo prints function vertices using this expression.
 ```clojure
 (into #{}
       (comp (filter #(= :fn (first %)))
-            (map (comp key-for second)))
+            (map (comp name-for second)))
       (keys (:vertices g)))
 ```
 
-Each function vertex has a `:vertex-id` pair `[:fn uuid]` and an `:id` containing the entity UUID. The demo extracts each UUID with `second` and looks up the corresponding local key for display.
+Each function vertex has a `:vertex-id` pair `[:fn uuid]` and an `:id` containing the entity UUID. The demo extracts each UUID with `second` and looks up the corresponding local name for display.
 
 `blast-radius` follows incoming dependency edges transitively. A change to `format` can affect `greet`. [Topological ordering](../src/noema/topo.cljc) puts the dependency first and reports a cycle if no valid ordering exists. Neither query invokes a function.
 
@@ -503,14 +509,14 @@ At each call, `exec` checks `(get-in arg [:inject id])`. The override targets `f
      {:all  [:hello]
       :none [:internal]}
      :then
-     (fn [e] (swap! !matched conj (:key e)))}])
+     (fn [e] (swap! !matched conj (:name e)))}])
   @!matched)
 ;; => [:greet]
 ```
 
-The [rules engine](../src/noema/rules.cljc) uses the tag index to select entities. Both functions carry the required tag. The exclusion removes `format` because it is internal. The `then` function receives the remaining entity map and collects its key. No greeting is executed.
+The [rules engine](../src/noema/rules.cljc) uses the tag index to select entities. Both functions carry the required tag. The exclusion removes `format` because it is internal. The `then` function receives the remaining entity map and collects its name. No greeting is executed.
 
-`atom` holds a vector. The `!` in `!matched` is a naming convention. `swap!` updates the atom by applying `conj` to the current vector and the next key. `@!matched` reads the final vector.
+`atom` holds a vector. The `!` in `!matched` is a naming convention. `swap!` updates the atom by applying `conj` to the current vector and the next name. `@!matched` reads the final vector.
 
 #### Step 7. Check the declarations against the source
 
@@ -521,7 +527,7 @@ The [rules engine](../src/noema/rules.cljc) uses the tag index to select entitie
 ;; => []
 
 ;; The checker assigns UUIDs within this run for ID-free declarations.
-(def checks (group-by :key (:entities report)))
+(def checks (group-by :name (:entities report)))
 (def greeting (first (:greet checks)))
 (= #{(:id (first (:format checks)))} (:direct greeting) (:expanded greeting))
 ;; => true
@@ -532,7 +538,7 @@ The [rules engine](../src/noema/rules.cljc) uses the tag index to select entitie
 (reg/install! previous)
 ```
 
-The [static checker](../src/noema/check.cljc) reads source forms without running the functions. It checks descriptor shape, conflicting IDs or keys, function declarations without matching source metadata, source IDs without matching declarations and missing dependencies.
+The [static checker](../src/noema/check.cljc) reads source forms without running the functions. It checks descriptor shape, conflicting IDs or names, function declarations without matching source metadata, source IDs without matching declarations and missing dependencies.
 
 | Report field | Meaning for a longer chain `A → B → C → D` |
 | --- | --- |
@@ -580,12 +586,12 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 
 | Working in this example | Still outside this example |
 | --- | --- |
-| Read EDN descriptors, resolve UUIDs and keys, query by type and tag | Validate full iNasisi contracts through the existing adapters |
+| Read EDN descriptors, resolve UUIDs and names, query by type and tag | Validate full iNasisi contracts through the existing adapters |
 | Discover annotated function Vars, invoke by name and substitute test implementations | Invoke Tools through the iNasisi effector gate |
 | Inspect the existing function graph and dependencies | Derive the live Garden's available Activities and routes |
 | Restore registry descriptors from memory or EDN and rebind trusted code | Persist live Garden state or authorize access across Gardens |
 
-The function graph selects execution functions in a mixed registry. It resolves local keys to function UUIDs.
+The function graph selects execution functions in a mixed registry. It resolves local names to function UUIDs.
 
 The intended iNasisi example will follow a resource read through the Garden's active Activity route, the Acton receptor and behavior, the authorized effector, the Tool and its implementation. The existing iNasisi runtime owns installation, grants and execution history. The demo invokes a local handler with sample data.
 

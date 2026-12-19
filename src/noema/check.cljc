@@ -11,10 +11,10 @@
        (try
          (assoc result :registry (reg/register registry declaration))
          (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
-           (let [{:keys [error id key] :as detail} (ex-data ex)]
+           (let [{:keys [error id name] :as detail} (ex-data ex)]
              (update result :errors conj
                      (case error
-                       :duplicate-entity-keys {:error error :keys #{key}}
+                       :duplicate-entity-names {:error error :names #{name}}
                        :duplicate-entity-ids {:error error :ids #{id}}
                        (assoc detail :path path :index index :entity declaration)))))))
      state (reg/read-edn-entities path))
@@ -86,7 +86,7 @@
                      (into seen (conj unknown-kids id))))))))))
 
 (defn- dep-expansions [registry]
-  ;; Local dependency keys refer to the current release. Check every historical
+  ;; Local dependency names refer to the current release. Check every historical
   ;; descriptor as a root, even if a newer release removed a dependency.
   (let [deps (fn [e] (into #{} (map #(reg/resolve-id registry :execution-function %)) (:deps e)))
         current (into {} (map (juxt :id deps)) (reg/of-type registry :execution-function))]

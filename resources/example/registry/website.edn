@@ -1,4 +1,4 @@
-[{:key      :lookup-brandfetch
+[{:name     :lookup-brandfetch
   :type     :execution-function
   :tags     #{:websites :query :brandfetch}
   :docs     "Example entity for docs — not wired to a real Brandfetch client."

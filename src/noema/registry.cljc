@@ -1,5 +1,5 @@
 (ns noema.registry
-  "Immutable entity registries indexed by ID, semantic key, type and tag."
+  "Immutable entity registries indexed by ID, local name, type and tag."
   (:require [clojure.set :as set]
             [clojure.spec.alpha :as s]
             #?(:clj [clojure.java.io :as io])
@@ -10,19 +10,19 @@
             [noema.version :as version]))
 
 (defn- invoke-function
-  [{:keys [id key impl]} arg]
+  [{:keys [id name impl]} arg]
   (when-not impl
     (throw (ex-info "missing function implementation"
-                    {:error :missing-implementation :id id :key key})))
+                    {:error :missing-implementation :id id :name name})))
   (impl arg))
 
 (def ^:private empty-registry
-  {:types {:execution-function {:key :execution-function
+  {:types {:execution-function {:name :execution-function
                                 :schema (s/get-spec ::specs/execution-function)
                                 :invoke invoke-function}}
    :versions {}
    :entities {}
-   :key->type->ids {}
+   :name->type->ids {}
    :type->ids {}
    :tag->ids {}})
 
@@ -40,12 +40,12 @@
     id))
 
 (defn normalize-entity
-  "Normalize UUID strings and assign a fresh UUID to keyed declarations without an ID."
+  "Normalize UUID strings and assign a fresh UUID to named declarations without an ID."
   [entity]
   (cond
     (not (map? entity)) entity
     (contains? entity :id) (update entity :id canonical-id)
-    (simple-keyword? (:key entity)) (assoc entity :id (random-uuid))
+    (simple-keyword? (:name entity)) (assoc entity :id (random-uuid))
     :else entity))
 
 (defn- unique-id [ref matches]
@@ -53,22 +53,25 @@
     (cond
       (empty? matches) (canonical-id ref)
       (= 1 (count matches) (count ids)) (first ids)
-      :else (throw (ex-info "ambiguous entity key"
-                            {:error :ambiguous-key :key ref :candidates matches})))))
+      :else (throw (ex-info "ambiguous entity name"
+                            {:error :ambiguous-name :name ref :candidates matches})))))
 
 (defn resolve-id
-  "Resolve a key within a type, or across types if unambiguous.
+  "Resolve a name within a type, or across types if unambiguous.
   Keep unknown references intact for dependency and binding diagnostics."
   ([registry ref]
-   (unique-id ref (get-in registry [:key->type->ids ref])))
+   (unique-id ref (get-in registry [:name->type->ids ref])))
   ([registry type ref]
-   (unique-id ref (select-keys (get-in registry [:key->type->ids ref]) [type]))))
+   (unique-id ref (select-keys (get-in registry [:name->type->ids ref]) [type]))))
 
 (defn validate-entity!
   "Check a normalized descriptor against the common fields and the local type's schema."
   [registry entity]
   (let [schema (get-in registry [:types (:type entity) :schema])
-        context {:error :invalid-entity :id (:id entity) :type (:type entity) :key (:key entity)}]
+        context {:error :invalid-entity :id (:id entity) :type (:type entity) :name (:name entity)}]
+    ;; A saved UUID alone would let an old publication load without its name.
+    (when (and (map? entity) (contains? entity :key) (not (contains? entity :name)))
+      (throw (ex-info "rename the entity field :key to :name and preserve its UUID" context)))
     (when-not (s/valid? ::specs/entity entity)
       (throw (ex-info "invalid noema entity"
                       (assoc context :explain (specs/explain ::specs/entity entity)))))
@@ -102,11 +105,11 @@
   (when-not (s/valid? ::specs/type-definition definition)
     (throw (ex-info "invalid type definition"
                     {:error :invalid-type :explain (specs/explain ::specs/type-definition definition)})))
-  (let [k (:key definition)]
-    (when (contains? (:types registry) k)
-      (throw (ex-info "type already registered" {:error :duplicate-type :type k})))
-    (let [updated (assoc-in registry [:types k] definition)]
-      (doseq [entity (descriptors registry) :when (= k (:type entity))]
+  (let [type-name (:name definition)]
+    (when (contains? (:types registry) type-name)
+      (throw (ex-info "type already registered" {:error :duplicate-type :type type-name})))
+    (let [updated (assoc-in registry [:types type-name] definition)]
+      (doseq [entity (descriptors registry) :when (= type-name (:type entity))]
         (validate-entity! updated entity))
       updated)))
 
@@ -115,11 +118,11 @@
       (first (vals (get-in registry [:versions id])))))
 
 (defn- assign-id [registry descriptor]
-  (let [{:keys [type key version revision]} descriptor
-        ids (get-in registry [:key->type->ids key type])]
-    (if (and (map? descriptor) (not (contains? descriptor :id)) key
+  (let [{:keys [type name version revision]} descriptor
+        ids (get-in registry [:name->type->ids name type])]
+    (if (and (map? descriptor) (not (contains? descriptor :id)) name
              (or version revision) (seq ids))
-      (assoc descriptor :id (unique-id key {type ids}))
+      (assoc descriptor :id (unique-id name {type ids}))
       (normalize-entity descriptor))))
 
 (defn- index-current [registry {:keys [id type tags] :as entity}]
@@ -145,18 +148,18 @@
 
 (defn- index-entity
   [registry descriptor merging?]
-  (let [{:keys [id key type version revision] :as entity}
+  (let [{:keys [id name type version revision] :as entity}
         (validate-entity! registry (assign-id registry descriptor))
         previous (previous-entity registry id)
-        ids (get-in registry [:key->type->ids key type])]
+        ids (get-in registry [:name->type->ids name type])]
     (when (and previous
-               (or (not= [type key] [(:type previous) (:key previous)])
+               (or (not= [type name] [(:type previous) (:name previous)])
                    (not= (some? version) (some? (:version previous)))
                    (not= (some? revision) (some? (:revision previous)))))
       (throw (ex-info "conflicting identity" {:error :identity-conflict :id id})))
-    (when (and key (not merging?) (seq ids) (not (contains? ids id)))
-      (throw (ex-info "duplicate entity key" {:error :duplicate-entity-keys :key key :type type :id id})))
-    (let [r (if key (update-in registry [:key->type->ids key type] (fnil conj #{}) id) registry)]
+    (when (and name (not merging?) (seq ids) (not (contains? ids id)))
+      (throw (ex-info "duplicate entity name" {:error :duplicate-entity-names :name name :type type :id id})))
+    (let [r (if name (update-in registry [:name->type->ids name type] (fnil conj #{}) id) registry)]
       (cond
         version
         (let [old (get-in r [:versions id version])
@@ -180,7 +183,7 @@
         :else (throw (ex-info "duplicate entity id" {:error :duplicate-entity-ids :id id}))))))
 
 (defn register
-  "Keys identify one UUID per type. Releases and revisions reuse that UUID.
+  "Names identify one UUID per type. Releases and revisions reuse that UUID.
   Use publish! to preserve generated identities across reloads."
   [registry descriptor]
   (index-entity registry descriptor false))
@@ -198,7 +201,7 @@
      :cljs (throw (ex-info "read-edn-entities is CLJ/bb only" {:path path}))))
 
 (defn- resolve-deps
-  "Resolve local function references before their keys can become ambiguous."
+  "Resolve local function references before their names can become ambiguous."
   [registry entity]
   (if (and (= :execution-function (:type entity))
            (seq (:deps entity)))
@@ -227,13 +230,13 @@
 
 #?(:clj
    (defn- published-entity [previous local descriptor]
-     (let [{:keys [key type]} descriptor
-           id (first (get-in previous [:key->type->ids key type]))]
+     (let [{:keys [name type]} descriptor
+           id (first (get-in previous [:name->type->ids name type]))]
        (when (and (map? descriptor) (contains? descriptor :impl))
-         (throw (ex-info "publish declarations before attaching implementations" {:key key})))
+         (throw (ex-info "publish declarations before attaching implementations" {:name name})))
        (when (and id (contains? descriptor :id)
                   (not= id (canonical-id (:id descriptor))))
-         (throw (ex-info "conflicting published ID" {:key key :type type :expected id})))
+         (throw (ex-info "conflicting published ID" {:name name :type type :expected id})))
        (let [e (assign-id local (if id (assoc descriptor :id id) descriptor))
              old (previous-entity previous (:id e))]
          (when (and old (or (:revision old) (:revision e)))
@@ -263,7 +266,7 @@
 
 #?(:clj
    (defn publish!
-     "Publish one scope to a store or EDN file. Reuse UUIDs by type and key,
+     "Publish one scope to a store or EDN file. Reuse UUIDs by type and name,
      retaining immutable releases. An optional registry supplies trusted types."
      ([declarations target] (publish! empty-registry declarations target))
      ([registry declarations target]
@@ -325,14 +328,14 @@
     (into {} (map (fn [e] [(function-ref e) (match-source e (by-id (:id e)))])) declared)))
 
 (defn attach-impls
-  "Bind host implementations by key or UUID. For versioned functions supply
+  "Bind host implementations by name or UUID. For versioned functions supply
   an exact reference, e.g. {:id uuid :version \"1.0.0\"}."
   ([registry bindings] (attach-impls registry bindings true))
   ([registry bindings require-complete?]
    (let [expected (set (map function-ref (functions registry)))
          resolved (reduce-kv
                    (fn [m ref impl]
-                     (let [target (if (map? ref) (or (:id ref) (:key ref)) ref)
+                     (let [target (if (map? ref) (or (:id ref) (:name ref)) ref)
                            id (resolve-id registry :execution-function target)
                            k (if (map? ref) {:id id :version (:version ref)} id)]
                        (when (contains? m k)
@@ -358,14 +361,14 @@
 
 (defn merge-registries
   "Combine immutable releases, latest revisions and last-wins unversioned entities.
-  Shared type definitions must agree. Use IDs for ambiguous keys."
+  Shared type definitions must agree. Use IDs for ambiguous names."
   [& regs]
   (let [types (apply merge-with
                      (fn [a b]
                        (if (= a b)
                          a
                          (throw (ex-info "conflicting type definitions"
-                                         {:error :conflicting-type :type (:key a)}))))
+                                         {:error :conflicting-type :type (:name a)}))))
                      (:types empty-registry) (map :types regs))
         entries (for [r regs, e (descriptors r)] (resolve-deps r e))
         by-id (group-by :id entries)
@@ -395,12 +398,12 @@
     {:id id :type type :requested requested :version selected}))
 
 (defn entity
-  "Look up a UUID, semantic key or resolved version. Plain references select
-  the latest stable release. Supply the type when multiple types share a key."
+  "Look up a UUID, local name or resolved version. Plain references select
+  the latest stable release. Supply the type when multiple types share a name."
   ([ref] (entity (current) ref))
   ([registry ref] (entity registry nil ref))
   ([registry type ref]
-   (let [target (if (map? ref) (or (:id ref) (:key ref)) ref)
+   (let [target (if (map? ref) (or (:id ref) (:name ref)) ref)
          scope (or type (:type ref))
          id (if scope (resolve-id registry scope target) (resolve-id registry target))
          e (if (map? ref)
@@ -425,7 +428,7 @@
 
 #?(:clj
    (defn collect-source-vars
-     "Collect trusted Vars. Distinct implementation versions may share a local key."
+     "Collect trusted Vars. Distinct implementation versions may share a local name."
      [ns-syms]
      (let [vars (for [ns-sym (distinct ns-syms)
                       :let [_ (require ns-sym)]

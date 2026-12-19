@@ -1,6 +1,6 @@
 # noema
 
-Declare entities in EDN and find them by UUID, semantic key, type or tag.
+Declare entities in EDN and find them by UUID, local name, type or tag.
 Keep executable implementations in Clojure and bind them with Var metadata.
 
 ## Registry
@@ -25,15 +25,24 @@ local registry, run `clojure -M:repl` from the project root and evaluate
 EDN file preserves the declarations and IDs. A host that needs to execute
 functions must supply compatible implementations.
 
+## Registry design
+
+Address an entity by its local name and use its UUID to refer to it across
+scopes. Add an exact version to keep using a particular release. The
+[registry design guide](doc/registry-design.md) follows `:send-message`
+through the indexes and shows how two independent `:read` functions can
+coexist.
+
 ## Let Noema assign IDs
 
-Use plain keywords for field names and local values. In EDN, `:key` is a
-name scoped to a type and registry. The optional `:id` is a UUID. On a
-Clojure Var, `:id` tells Noema which function to bind by local key or UUID.
+Use plain keywords for field names and local values. The EDN field `:name`
+is scoped to a type and registry. The optional `:id` is a UUID. On a
+Clojure Var, `:id` tells Noema which function to bind by local name or UUID.
+Clojure supplies the Var's own `:name` symbol, such as `read-video`.
 
 ```clojure
 (def declarations
-  [{:key :read
+  [{:name :read
     :type :execution-function
     :docs "Read video content."}])
 
@@ -48,7 +57,7 @@ Clojure Var, `:id` tells Noema which function to bind by local key or UUID.
 `publish!` takes the complete declaration sequence and a separate output
 file. It returns a registry and saves the declarations with their IDs. Keep
 that file with the project and use one writer per file. Republishing reuses
-the IDs for matching types and keys. Changes to a released descriptor
+the IDs for matching types and names. Changes to a released descriptor
 require a new version.
 Publishers can use different output files for independent identities.
 
@@ -56,12 +65,16 @@ Publishers can use different output files for independent identities.
   from a publication removes its saved ID. Supply the original `:id` to keep it
   through a rename or restore it later.
 - An explicit UUID or full UUID string is accepted. A conflicting ID for an
-  existing type and key fails before the published file is replaced.
+  existing type and name fails before the published file is replaced.
 - `register` and `entities->registry` assign missing IDs in memory. Loading
   the original ID-free declarations again generates new IDs. Load the
   published EDN to recover saved IDs.
 - The publication contains data only. Bind implementations separately.
   Domain fields such as `:activities` and `:behavior` pass through unchanged.
+
+For existing publications, rename the old `:key` field to `:name` on
+descriptors and versioned handler references before reloading. Keep the
+published UUIDs and versions unchanged so saved references still resolve.
 
 ## Store and restore a registry
 
@@ -109,7 +122,7 @@ in a fresh JVM and invokes a historical release.
 
 ## Resolve and pin a version
 
-A local key identifies one UUID within a type. Several releases can share
+A local name identifies one UUID within a type. Several releases can share
 that UUID. Resolve a request once and keep the returned EDN map with the
 installation. Pass that map to `entity`, `invoke` or `exec` to use the exact
 release again.
@@ -166,21 +179,21 @@ function release needs a matching trusted Var when binding. Code stays on
 the host. Keep older implementations available under distinct Vars.
 
 For nested calls that must stay pinned, specify the exact handler reference
-in the Acton, as in `{:handler {:key :read :version "1.0.0"}}`. A bare
+in the Acton, as in `{:handler {:name :read :version "1.0.0"}}`. A bare
 `:read` follows the current release. The [versions demo](demo/README.md#phase-4--versions)
 shows the two calls side by side.
 
 ## Looking up names
 
-Keys are unique per type within a set of declarations. An Activity and a
+Names are unique per type within a set of declarations. An Activity and a
 Tool can both use `:read`. Use `(reg/entity registry :activity :read)` to
 choose the Activity. A missing match returns nil. Registration rejects
-conflicting UUIDs and duplicate unversioned keys within a type.
+conflicting UUIDs and duplicate unversioned names within a type.
 
 Resolve local handler names and attach implementations before combining
 independent registries with `reg/merge-registries`. For unversioned data, the last
 descriptor for the same ID wins. Different IDs sharing the same name survive the merge.
-An ambiguous lookup throws `ExceptionInfo` with `:error :ambiguous-key` and
+An ambiguous lookup throws `ExceptionInfo` with `:error :ambiguous-name` and
 a `:candidates` map from type to a set of IDs. If both functions are called
 `:read`, invoke by the UUID resolved locally. See the
 [two-publisher demo](demo/README.md#two-publishers-one-name).
@@ -226,8 +239,8 @@ normalized descriptor or a compiled Clojure spec. Both `:schema` and
 
 (def local
   (-> (reg/load-registry ["registry/activities.edn" "registry/video.edn"])
-      (reg/register-type {:key :activity :schema demo/valid-activity?})
-      (reg/register-type {:key :acton :schema demo/valid-acton?
+      (reg/register-type {:name :activity :schema demo/valid-activity?})
+      (reg/register-type {:name :acton :schema demo/valid-acton?
                           :invoke demo/invoke-acton})
       (reg/bind-sources '[noema.video])))
 
@@ -236,13 +249,13 @@ normalized descriptor or a compiled Clojure spec. Both `:schema` and
 ;; => {:video "clip.mp4"}
 ```
 
-`invoke` resolves a key or UUID within the requested type, then calls the
+`invoke` resolves a name or UUID within the requested type, then calls the
 registered function with the entity and request. The Activity is available
 through `(reg/entity local :activity :read-resource)`. Invoking it raises
 `:not-invocable`. Entities with unregistered types can be inspected and
 receive the common field checks. Calling one raises `:unregistered-type`.
 
-Type definitions live in the registry's `:types` map. Registering a key
+Type definitions live in the registry's `:types` map. Registering a name
 twice fails. Independent registries can define a type differently. A merge
 requires equal definitions for any type they share and validates the
 resulting entities. Reuse the same named functions across registries you
@@ -256,9 +269,9 @@ descriptors. Register the trusted types again on the receiving host.
 ## Execution functions
 
 The loader requires implementations only for entities of type `:execution-function`. A Var may reference
-a function's ID or semantic key. `exec/exec` delegates to `invoke` with
+a function's ID or local name. `exec/exec` delegates to `invoke` with
 `:execution-function` as the type. The graph builder indexes execution
-functions by ID. Publishing and merging resolve local function keys in
+functions by ID. Publishing and merging resolve local function names in
 `:deps` to their IDs. Nested two-argument `exec` calls inherit
 the caller's registry. A top-level two-argument call uses the installed registry.
 
@@ -279,10 +292,10 @@ with `:id` metadata. To run the example in a fresh REPL, evaluate
 
 | Fn | Role |
 |----|------|
-| `noema.registry/resolve-version` | pin a typed key or UUID to a release |
+| `noema.registry/resolve-version` | pin a typed name or UUID to a release |
 | `noema.registry/descriptors` | inspect all declarations, including historical releases |
 | `noema.registry/register-type` | register a type and validate its existing entities |
-| `noema.exec/invoke` | invoke by type and local key or UUID |
+| `noema.exec/invoke` | invoke by type and local name or UUID |
 | `noema.registry/publish!` | save declarations with stable IDs and return a local registry |
 | `noema.registry/save!` | publish a local registry after removing runtime bindings |
 | `noema.registry/restore` | rebuild a local registry from stored descriptors |
@@ -292,7 +305,7 @@ with `:id` metadata. To run the example in a fresh REPL, evaluate
 | `noema.registry/load!` | load, bind and install the global registry |
 | `noema.graph/build-graph` | registry → property multigraph |
 | `noema.registry/entities->registry` / `register` | build or extend an immutable registry |
-| `noema.registry/entity` / `of-type` / `tagged` | lookup by ID, key, type or tag |
+| `noema.registry/entity` / `of-type` / `tagged` | lookup by ID, name, type or tag |
 | `noema.exec/exec` | named invoke (CLJ) |
 | `noema.rules/apply-rules!` | categorical select + when/then |
 | `noema.check/check-paths` | static check (bb / JVM) |

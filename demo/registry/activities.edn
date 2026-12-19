@@ -1,4 +1,4 @@
-[{:key :read-resource
+[{:name :read-resource
   :type :activity
   :docs "Read one resource."
   :effect :read}]

@@ -6,7 +6,7 @@
 (def ^:dynamic ^:private *registry* nil)
 
 (defn invoke
-  "Resolve a typed key or UUID and call the type's (invoke entity arg)."
+  "Resolve a typed name or UUID and call the type's (invoke entity arg)."
   ([type ref arg]
    (invoke (or *registry* (reg/current)) type ref arg))
   ([registry type ref arg]

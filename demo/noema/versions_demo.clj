@@ -12,7 +12,7 @@
 (defn walkthrough []
   (let [releases (group-by :version (reg/read-edn-entities "registry/versions.edn"))
         base (reg/register-type (reg/load-registry ["registry/activities.edn"])
-                                {:key :acton :versioning :version
+                                {:name :acton :versioning :version
                                  :schema types/valid-acton? :invoke types/invoke-acton})
         initial (reduce reg/register base (releases "1.0.0"))
         pinned (reg/resolve-version initial :acton :resources "^1.0.0")

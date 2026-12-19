@@ -1,25 +1,25 @@
-[{:key :read
+[{:name :read
   :type :execution-function
   :version "1.0.0"
   :implementation {:id :video :version "1.0.0"}
   :context [:resource]
   :response [:video]}
 
- {:key :resources
+ {:name :resources
   :type :acton
   :version "1.0.0"
   :activities #{:read-resource}
-  :behavior {:handler {:key :read :version "1.0.0"}}}
+  :behavior {:handler {:name :read :version "1.0.0"}}}
 
- {:key :read
+ {:name :read
   :type :execution-function
   :version "1.1.0"
   :implementation {:id :video :version "1.2.0"}
   :context [:resource]
   :response [:video :metadata]}
 
- {:key :resources
+ {:name :resources
   :type :acton
   :version "1.1.0"
   :activities #{:read-resource}
-  :behavior {:handler {:key :read :version "1.1.0"}}}]
+  :behavior {:handler {:name :read :version "1.1.0"}}}]

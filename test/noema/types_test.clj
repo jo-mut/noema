@@ -7,13 +7,13 @@
             [noema.registry :as reg]
             [noema.specs :as specs]))
 
-(def activity {:type :activity :key :read :effect :read})
-(def acton {:type :acton :key :read :activities #{:read}})
-(def activity-type {:key :activity :schema #(= :read (:effect %))})
+(def activity {:type :activity :name :read :effect :read})
+(def acton {:type :acton :name :read :activities #{:read}})
+(def activity-type {:name :activity :schema #(= :read (:effect %))})
 (def acton-type
-  {:key :acton
+  {:name :acton
    :schema #(set? (:activities %))
-   :invoke (fn [entity request] [(:key entity) request])})
+   :invoke (fn [entity request] [(:name entity) request])})
 
 (defn- error [f]
   (try (f) nil
@@ -31,9 +31,9 @@
     (is (= :invalid-entity (error #(reg/register-type untyped acton-type))))
     (is (= :invalid-entity (error #(reg/register typed (assoc acton :tags [])))))
     (is (= :duplicate-type (error #(reg/register-type typed acton-type))))
-    (is (= :duplicate-type (error #(reg/register-type base {:key :execution-function}))))
-    (doseq [definition [nil {} {:key "acton"} {:key :a :schema :field}
-                        {:key :a :invoke :read} {:key :a :invoke {}}]]
+    (is (= :duplicate-type (error #(reg/register-type base {:name :execution-function}))))
+    (doseq [definition [nil {} {:name "acton"} {:name :a :schema :field}
+                        {:name :a :invoke :read} {:name :a :invoke {}}]]
       (is (= :invalid-type (error #(reg/register-type base definition)))))))
 
 (deftest invocation-is-type-scoped
@@ -67,12 +67,12 @@
     (is (= [:read {}] (exec/invoke combined :acton :read {})))
     (is (= combined (reg/merge-registries combined a)))
     (is (= :invalid-entity
-           (error #(reg/merge-registries a (reg/entities->registry [{:type :acton :key :bad}])))))
+           (error #(reg/merge-registries a (reg/entities->registry [{:type :acton :name :bad}])))))
     (is (= :not-invocable (error #(exec/invoke combined :activity :read {}))))))
 
 (deftest nested-function-invocation-stays-local
   (let [local (-> (reg/load-registry ["registry/video.edn"] '[noema.video])
-                  (reg/register-type {:key :acton
+                  (reg/register-type {:name :acton
                                       :invoke (fn [acton request]
                                                 (exec/exec (get-in acton [:behavior :handler]) request))}))
         input {:resource {:video "local.mp4"}}]
@@ -99,7 +99,7 @@
         (is (= before (slurp file)))
         (is (empty? (:errors (check/check-paths registry [file] []))))
         (spit file (pr-str [(dissoc acton :activities)
-                            {:type :execution-function :key :bad :deps 1}]))
+                            {:type :execution-function :name :bad :deps 1}]))
         (is (= [:invalid-entity :invalid-entity]
                (mapv :error (:errors (check/check-paths registry [file] []))))))
       (finally (.delete file)))))
@@ -112,14 +112,14 @@
 (deftest installed-types-and-compiled-schemas
   (let [previous (reg/current)
         r (-> (reg/entities->registry [])
-              (reg/register-type {:key :garden
-                                  :schema (s/spec #(string? (:name %)))
-                                  :invoke (fn [garden _] (:name garden))})
-              (reg/register {:key :travel :type :garden :name "Travel"}))]
+              (reg/register-type {:name :garden
+                                  :schema (s/spec #(string? (:title %)))
+                                  :invoke (fn [garden _] (:title garden))})
+              (reg/register {:name :travel :type :garden :title "Travel"}))]
     (try
       (reg/install! r)
       (is (= "Travel" (exec/invoke :garden :travel {})))
-      (is (= :invalid-entity (error #(reg/register r {:key :other :type :garden}))))
+      (is (= :invalid-entity (error #(reg/register r {:name :other :type :garden}))))
       (finally (reg/install! previous)))))
 
 (deftest types-walkthrough
@@ -138,7 +138,7 @@
         combined (reg/merge-registries a b)
         video-id (reg/resolve-id a :read)
         input {:resource {:video "original.mp4"} :inject {:read (constantly :override)}}]
-    (is (= :ambiguous-key (error #(exec/invoke combined :acton :resources input))))
-    (is (= :ambiguous-key (error #(exec/invoke combined :execution-function :read input))))
+    (is (= :ambiguous-name (error #(exec/invoke combined :acton :resources input))))
+    (is (= :ambiguous-name (error #(exec/invoke combined :execution-function :read input))))
     (is (= {:video "original.mp4"} (exec/invoke combined :execution-function video-id input)))
     (is (= :override (exec/exec a :read input)))))

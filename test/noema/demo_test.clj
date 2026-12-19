@@ -17,7 +17,7 @@
 
 (deftest registry-walkthrough
   (is (= {:garden :travel
-          :same-activity-by-id-and-key? true
+          :same-activity-by-id-and-name? true
           :actons-before []
           :actons-after [:resources]
           :resource-entities [:read :resources]

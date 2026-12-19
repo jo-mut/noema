@@ -1,4 +1,4 @@
-[{:key      :greet
+[{:name     :greet
   :type     :execution-function
   :tags     #{:hello :query}
   :docs     "Greet someone by name."
@@ -6,7 +6,7 @@
   :response [:message]
   :deps     #{:format}}
 
- {:key      :format
+ {:name     :format
   :type     :execution-function
   :tags     #{:hello :internal}
   :docs     "Format a greeting string."

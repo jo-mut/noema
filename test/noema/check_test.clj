@@ -41,13 +41,13 @@
         id (random-uuid)
         format-id (random-uuid)
         entities [{:id (random-uuid)
-                   :key :greet
+                   :name :greet
                    :type :activity}
                   {:id (str id)
-                   :key :greet
+                   :name :greet
                    :type :execution-function}
                   {:id format-id
-                   :key :format
+                   :name :format
                    :type :execution-function
                    :deps #{:greet}}]]
     (try
@@ -57,6 +57,6 @@
         (is (= #{id} (get-in report [:dep-expansion format-id
                                      :direct]))))
       (spit f (pr-str (assoc-in entities [0 :type] :execution-function)))
-      (is (= [{:error :duplicate-entity-keys :keys #{:greet}}]
+      (is (= [{:error :duplicate-entity-names :names #{:greet}}]
              (:errors (check/check-paths [path] []))))
       (finally (.delete f)))))

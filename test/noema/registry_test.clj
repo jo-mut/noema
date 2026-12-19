@@ -20,7 +20,7 @@
         format-id (reg/resolve-id reg :format)]
     (testing "entity + tags"
       (is (uuid? greet-id))
-      (is (= :greet (:key (reg/entity greet-id))))
+      (is (= :greet (:name (reg/entity greet-id))))
       (is (= 2 (count (reg/tagged :hello)))))
     (testing "graph producers/consumers"
       (is (= #{greet-id format-id}
@@ -56,9 +56,9 @@
       (let [report (check/check-paths
                     ["demo/registry/fixtures.edn"]
                     ["demo/noema/demo_impl.clj"])
-            by-key (group-by :key (:entities report))
-            greet (first (:greet by-key))
-            expected #{(:id (first (:format by-key)))}]
+            by-name (group-by :name (:entities report))
+            greet (first (:greet by-name))
+            expected #{(:id (first (:format by-name)))}]
         (is (empty? (:errors report)))
         (is (= 2 (count (:entities report))))
         (is (= expected (:direct greet)))
@@ -69,7 +69,7 @@
 
 (def read-activity
   {:id read-id
-   :key :read
+   :name :read
    :type :activity
    :tags #{:resources}
    :ref :read-contract})
@@ -81,7 +81,7 @@
 
 (def read-function
   {:id (random-uuid)
-   :key :read
+   :name :read
    :type :execution-function})
 
 (deftest independent-registries
@@ -112,26 +112,26 @@
       (finally (reg/install! previous)))))
 
 (deftest invalid-registration
-  (doseq [bad [nil 42 (dissoc read-activity :id :key)
+  (doseq [bad [nil 42 (dissoc read-activity :id :name)
                (dissoc read-activity :type)
                (assoc read-activity :type "activity")
                (assoc read-activity :id :read)
                (assoc read-activity :id "1-1-1-1-1")
-               (assoc read-activity :key "read")
+               (assoc read-activity :name "read")
                (assoc read-function :id :read)
                (assoc read-function (keyword "entity" "docs") "Old field")
-               (assoc read-activity :key (keyword "activity" "read"))]]
+               (assoc read-activity :name (keyword "activity" "read"))]]
     (is (thrown? clojure.lang.ExceptionInfo (reg/entities->registry [bad]))))
-  (testing "ID and semantic key conflicts in either order"
+  (testing "ID and local name conflicts in either order"
     (doseq [pair [[read-activity (assoc read-activity :id (str read-id))]
-                  [read-activity (assoc keep-activity :key :read)]
+                  [read-activity (assoc keep-activity :name :read)]
                   [read-function read-function]]
             entries [pair (reverse pair)]]
       (is (thrown? clojure.lang.ExceptionInfo (reg/entities->registry entries))))))
 
 (deftest merge-reindexes-the-winning-descriptor
   (let [newer (assoc read-activity
-                     :key :fetch
+                     :name :fetch
                      :type :tool
                      :tags #{:tool})
         merged (reg/merge-registries (reg/entities->registry [read-activity])
@@ -142,7 +142,7 @@
     (is (nil? (reg/entity merged :read)))
     (is (empty? (reg/of-type merged :activity)))
     (is (empty? (reg/tagged merged :resources)))
-    (let [other (assoc keep-activity :key :fetch :type :tool)
+    (let [other (assoc keep-activity :name :fetch :type :tool)
           both (reg/merge-registries merged (reg/entities->registry [other]))]
       (is (s/valid? ::specs/registry both))
       (is (= newer (reg/entity both read-id)))
@@ -152,7 +152,7 @@
 (deftest bindings-are-for-functions-only
   (let [f (assoc read-function
                  :id (str read-id)
-                 :key :read)
+                 :name :read)
         registry (reg/entities->registry [f keep-activity])
         bound (reg/attach-impls registry {:read identity})]
     (is (= {:ok 1} (exec/exec bound read-id {:ok 1})))
@@ -165,9 +165,9 @@
     (is (thrown? clojure.lang.ExceptionInfo
                  (reg/attach-impls registry {read-id identity :read identity})))))
 
-(deftest semantic-keys-are-scoped-by-registry-and-type
+(deftest names-are-scoped-by-registry-and-type
   (let [activity read-activity
-        tool (assoc keep-activity :type :tool :key :read)
+        tool (assoc keep-activity :type :tool :name :read)
         a (reg/entities->registry [activity])
         b (reg/entities->registry [tool])]
     (is (= activity (reg/entity a :read)))
@@ -179,7 +179,7 @@
       (is (= tool (reg/entity r :tool :read)))
       (is (nil? (reg/entity r :tool read-id)))
       (is (nil? (reg/entity r :activity :missing)))
-      (is (= {:error :ambiguous-key :key :read
+      (is (= {:error :ambiguous-name :name :read
               :candidates {:activity #{read-id}
                            :tool #{(:id tool)}}}
              (try (reg/entity r :read)
@@ -191,7 +191,7 @@
   (let [activity read-activity
         f (assoc keep-activity
                  :type :execution-function
-                 :key :read
+                 :name :read
                  :context [:db])
         registry (reg/entities->registry [activity f])
         bound (reg/attach-impls registry {:read identity})]

@@ -35,7 +35,7 @@
   (println "defn owns the impl; metadata links them:")
   (println "  (defn ^{:id :greet} greet [arg] …)")
   (let [registry (reg/load! ["registry/fixtures.edn"] '[noema.demo-impl])]
-    (show "registry keys" (keys (:key->type->ids registry)))
+    (show "registry names" (keys (:name->type->ids registry)))
     (show "one entry (after load — note :impl is a Var)"
           (reg/entity :greet))
     (show "tag index :hello"
@@ -43,20 +43,20 @@
 
     (banner "2. Graph — reify deps/context/response/tags into G=(V,E,λ)")
     (let [g (graph/build-graph registry)
-          key-for #(:key (reg/entity registry %))
+          name-for #(:name (reg/entity registry %))
           format-id (reg/resolve-id registry :format)]
       (show "fn vertices"
             (into #{}
                   (comp (filter #(= :fn (first %)))
-                        (map (comp key-for second)))
+                        (map (comp name-for second)))
                   (keys (:vertices g))))
       (show "edge count" (count (:edges g)))
-      (show "who consumes :name?" (set (map key-for (q/consumers-of g :name))))
-      (show "who produces :message?" (set (map key-for (q/producers-of g :message))))
+      (show "who consumes :name?" (set (map name-for (q/consumers-of g :name))))
+      (show "who produces :message?" (set (map name-for (q/producers-of g :message))))
       (show "blast radius of changing :format"
-            (set (map key-for (q/blast-radius g format-id))))
+            (set (map name-for (q/blast-radius g format-id))))
       (show "topo order on :depends-on (dependee before depender)"
-            (mapv (comp key-for second) (topo/topological-order g)))
+            (mapv (comp name-for second) (topo/topological-order g)))
 
       (banner "3. Exec — one name, one arg map, nested calls via exec")
       (println "greet does not call format-greeting directly;")
@@ -72,7 +72,7 @@
       (show "exec after with-redefs ends (original Var binding restored)"
             (exec/exec :greet {:name "Ada"}))
 
-      (banner "5. Inject — stub by local key without knowing the Var")
+      (banner "5. Inject — stub by local name without knowing the Var")
       (show "result"
             (exec/exec :greet
                        {:name "Ada"
@@ -88,7 +88,7 @@
            {:all  [:hello]
             :none [:internal]}
            :then
-           (fn [e] (swap! !matched conj (:key e)))}])
+           (fn [e] (swap! !matched conj (:name e)))}])
         (show "entities tagged :hello but not :internal"
               @!matched))
 

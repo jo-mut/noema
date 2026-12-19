@@ -12,7 +12,7 @@
        (every? simple-keyword? activities)
        (let [handler (:handler behavior)]
          (or (simple-keyword? handler)
-             (and (simple-keyword? (:key handler))
+             (and (simple-keyword? (:name handler))
                   (version/valid? (:version handler)))))))
 
 (defn invoke-acton [{:keys [activities behavior]} {:keys [activity resource]}]
@@ -22,15 +22,15 @@
 
 (defn register-types [registry]
   (-> registry
-      (reg/register-type {:key :activity :schema valid-activity?})
-      (reg/register-type {:key :acton :schema valid-acton? :invoke invoke-acton})))
+      (reg/register-type {:name :activity :schema valid-activity?})
+      (reg/register-type {:name :acton :schema valid-acton? :invoke invoke-acton})))
 
 (defn walkthrough []
   (let [registry (-> (reg/load-registry ["registry/activities.edn" "registry/video.edn"])
                      register-types
                      (reg/bind-sources '[noema.video]))
         activity (reg/entity registry :activity :read-resource)
-        request {:activity (:key activity) :resource {:video "clip.mp4"}}]
-    {:activity (:key activity)
+        request {:activity (:name activity) :resource {:video "clip.mp4"}}]
+    {:activity (:name activity)
      :acton :resources
      :result (exec/invoke registry :acton :resources request)}))

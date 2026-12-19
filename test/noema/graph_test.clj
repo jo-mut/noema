@@ -7,13 +7,13 @@
 
 (deftest blast-radius
   (let [reg (reg/entities->registry
-             [{:key :a
+             [{:name :a
                :type :execution-function
                :deps #{:b}}
-              {:key :b
+              {:name :b
                :type :execution-function
                :deps #{}}
-              {:key :c
+              {:name :c
                :type :execution-function
                :deps #{:b}}])
         g (graph/build-graph reg)

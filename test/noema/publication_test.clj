@@ -8,8 +8,8 @@
             [noema.registry :as reg]))
 
 (def read-function
-  {:type :execution-function :key :read})
-(def activity {:type :activity :key :read})
+  {:type :execution-function :name :read})
+(def activity {:type :activity :name :read})
 
 (defn- with-publication [f]
   (let [file (java.io.File/createTempFile "noema-" ".edn")]
@@ -47,7 +47,7 @@
                        [(assoc read-function :impl identity)]]]
             (is (thrown? clojure.lang.ExceptionInfo (reg/publish! bad path)))
             (is (= before (slurp path)))))
-        (let [renamed (assoc activity :id id :key :fetch)]
+        (let [renamed (assoc activity :id id :name :fetch)]
           (is (= renamed (reg/entity (reg/publish! [renamed] path) id))))))))
 
 (deftest independent-publications-can-share-a-function-name
@@ -71,7 +71,7 @@
 (deftest dependencies-stay-local-across-merge
   (with-publication
     (fn [path]
-      (let [caller (assoc read-function :key :fetch :deps #{:read})
+      (let [caller (assoc read-function :name :fetch :deps #{:read})
             declarations [caller read-function activity]
             a (reg/publish! declarations path)
             b (reg/entities->registry declarations)
@@ -93,6 +93,18 @@
         (spit path original)
         (is (thrown? clojure.lang.ExceptionInfo (reg/publish! [activity] path)))
         (is (= original (slurp path)))))))
+
+(deftest publication-rename-preserves-the-original-uuid
+  (with-publication
+    (fn [path]
+      (let [id (random-uuid)
+            old (pr-str [{:id id :key :read :type :activity}])]
+        (spit path old)
+        (is (thrown-with-msg? clojure.lang.ExceptionInfo #":key to :name"
+                              (reg/publish! [activity] path)))
+        (is (= old (slurp path)))
+        (spit path (pr-str [(assoc activity :id id)]))
+        (is (= id (reg/resolve-id (reg/publish! [activity] path) :activity :read)))))))
 
 (deftest metadata-is-local-to-the-declarations
   (let [edn ["demo/registry/video.edn"]

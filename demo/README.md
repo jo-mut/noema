@@ -47,21 +47,21 @@ Start a REPL with `clojure -M:repl` and try these forms.
 Edit a declaration in `demo/registry/entities.edn`, then evaluate `(require 'noema.registry-demo :reload)`
 and `(demo/walkthrough)` to see the effect. Each lookup uses an explicit registry.
 
-## Same key, different types
+## Same name, different types
 
-Try this in the same REPL. Give the Activity and Acton the same short key
+Try this in the same REPL. Give the Activity and Acton the same short name
 in a separate registry. The original descriptors stay unchanged.
 
 ```clojure
 (def scoped
   (reg/entities->registry
    [demo/read-resource
-    (assoc demo/resources :key :read)]))
+    (assoc demo/resources :name :read)]))
 
 (reg/entity scoped :activity :read)
 (reg/entity scoped :acton :read)
 
-;; A key alone would be ambiguous. Inspect the types and IDs.
+;; A name alone would be ambiguous. Inspect the types and IDs.
 (try (reg/entity scoped :read)
      (catch clojure.lang.ExceptionInfo e (ex-data e)))
 ```

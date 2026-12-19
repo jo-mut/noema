@@ -55,15 +55,15 @@
 (deftest publication-is-atomic
   (with-stores
     (fn [open]
-      (let [garden {:key :travel :type :garden :revision 2 :tags #{:resources}}
-            release {:key :read :type :execution-function :version "1.0.0"}
+      (let [garden {:name :travel :type :garden :revision 2 :tags #{:resources}}
+            release {:name :read :type :execution-function :version "1.0.0"}
             original (reg/publish! [garden release] (open))
             id (reg/resolve-id original :travel)]
         (doseq [invalid [[(assoc garden :revision 1)]
                          [(assoc garden :id (random-uuid))]
                          [(assoc release :docs "conflict")]
                          [(assoc release :impl identity)]
-                         [{:type :activity :key :bad :nested {:f identity}}]]]
+                         [{:type :activity :name :bad :nested {:f identity}}]]]
           (is (thrown? clojure.lang.ExceptionInfo (reg/publish! invalid (open))))
           (is (= original (reg/restore (open)))))
         (is (thrown? clojure.lang.ExceptionInfo (reg/save! nil (open))))
@@ -96,7 +96,7 @@
     (fn [open]
       (let [versions ["1.0.0" "1.1.0" "1.2.0"]
             writes (mapv (fn [v]
-                           (future (reg/publish! [{:key :read :type :execution-function
+                           (future (reg/publish! [{:name :read :type :execution-function
                                                    :version v}] (open)))) versions)
             ids (mapv #(reg/resolve-id @% :read) writes)]
         (is (apply = ids))
@@ -105,7 +105,7 @@
 (deftest corrupt-publications-are-never-replaced
   (with-file
     (fn [path]
-      (doseq [bad ["" "[" "[] []" "{}" "[{:type :activity :key :read}]"
+      (doseq [bad ["" "[" "[] []" "{}" "[{:type :activity :name :read}]"
                    "[{:type :activity :id 42}]"
                    (pr-str [{:id (random-uuid) :type :execution-function :impl :video}])]]
         (spit path bad)

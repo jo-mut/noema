@@ -16,11 +16,11 @@
 
 (defn walkthrough []
   (let [activity (reg/entity extended :read)]
-    {:garden (:key (reg/entity extended (:id travel)))
-     :same-activity-by-id-and-key? (= activity (reg/entity extended (:id read-resource)))
-     :actons-before (mapv :key (reg/of-type registry :acton))
-     :actons-after (mapv :key (reg/of-type extended :acton))
-     :resource-entities (sort (map :key (reg/tagged extended :resources)))
+    {:garden (:name (reg/entity extended (:id travel)))
+     :same-activity-by-id-and-name? (= activity (reg/entity extended (:id read-resource)))
+     :actons-before (mapv :name (reg/of-type registry :acton))
+     :actons-after (mapv :name (reg/of-type extended :acton))
+     :resource-entities (sort (map :name (reg/tagged extended :resources)))
      :declared-activities (:activities (reg/entity extended :resources))}))
 
 (comment
