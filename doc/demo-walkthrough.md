@@ -1,10 +1,11 @@
 # noema demo walkthrough
 
-This guide follows the Clojure demo with EDN declarations. It covers four examples that you can run independently.
+This guide follows the Clojure demo with EDN declarations. It covers five examples that you can run independently.
 
 - [The registry](#the-registry) shows how a Travel Garden, a read Activity and a Resources Acton can coexist as portable EDN data. You can query them without running iNasisi.
 - [Local loading and binding](#local-loading-and-binding) connects an Acton handler to a Clojure function without installing a registry.
 - [Entity types and invocation](#entity-types-and-invocation) follows a read from an Acton to its bound handler.
+- [Versions and implementation resolution](#versions-and-implementation-resolution) compares a pinned Acton with a compatible upgrade.
 - [The function runtime](#the-function-runtime) follows a greeting from its EDN declaration to a running Clojure function. It also shows how to inspect dependencies, replace implementations in tests and check the declarations.
 - [The entry point](#the-entry-point) explains how the command line selects the examples and restores the registry.
 - [What the demo proves](#what-the-demo-proves) separates the working features from the planned integration.
@@ -15,10 +16,11 @@ Run these commands from the noema project root. No database or running Garden is
 
 | Command | Result |
 | --- | --- |
-| `clojure -M:demo` | All four examples, starting with the registry |
+| `clojure -M:demo` | All five examples, starting with the registry |
 | `clojure -M:demo registry` | The Phase 1 registry summary |
 | `clojure -M:demo bindings` | The Phase 2 local loading and binding summary |
 | `clojure -M:demo types` | The Phase 3 invocation walkthrough |
+| `clojure -M:demo versions` | The Phase 4 version walkthrough |
 | `clojure -M:demo functions` | The seven steps of the function walkthrough |
 | `clojure -M:repl` | A REPL with the demo namespaces available |
 
@@ -109,16 +111,17 @@ The last three `def` forms give the loaded descriptors convenient REPL names. Ed
 
 These examples supply fixed IDs so the lookups are reproducible. You can omit the ID when the declaration supplies a key. Registration then generates a fresh UUID in memory. Use `reg/publish!` to keep that UUID across runs. The [publication demo](../demo/README.md#two-publishers-one-name) shows how two developers can each name a function `:read` and run both in a combined registry.
 
-Registration normalizes full UUID strings to UUID values, validates the descriptor, checks for conflicting identities and updates four maps. The [specs](../src/noema/specs.cljc) describe the accepted shapes.
+Registration normalizes full UUID strings to UUID values, validates the descriptor, checks for conflicting identities and updates the appropriate indexes. The [specs](../src/noema/specs.cljc) describe the accepted shapes.
 
 | Registry map | Key | Value |
 | --- | --- | --- |
-| `:entities` | UUID | Complete entity map |
+| `:entities` | UUID | Current entity map |
+| `:versions` | UUID | Release string to descriptor, including historical releases |
 | `:key->type->ids` | Semantic key | Map from entity type to a set of IDs |
 | `:type->ids` | Type | Set of matching IDs |
 | `:tag->ids` | Tag | Set of matching IDs |
 
-A separate `:types` map holds the host’s trusted type definitions. Only `:entities` keeps the full descriptors. Looking up `:travel` uses the key index to get the UUID, then uses that UUID to get the Garden. Looking up a UUID goes straight to the entity map.
+A separate `:types` map holds the host’s trusted type definitions. Looking up `:travel` uses the key index to get the UUID, then uses that UUID to get the Garden. Looking up a UUID goes straight to the entity map.
 
 If several types use the same key, supply the type as in `(reg/entity demo/extended :garden :travel)`. A key-only lookup raises an ambiguity error with the candidate types and IDs. The [demo guide](../demo/README.md#same-key-different-types) shows how to reproduce this. A function implementation is always resolved in the execution-function scope.
 
@@ -212,7 +215,7 @@ Run `clojure -M:demo bindings`. The [Phase 2 example](../demo/noema/runtime_demo
  :result {:video "clip.mp4"}}
 ```
 
-The optional implementation ID and version let a host inspect which function it bound. They do not select a release or change the entity ID. Loading with `(reg/load-registry paths namespaces)` combines the first two steps. Passing an empty namespace list requests binding and fails if a function has no implementation. Omit the second argument to inspect declarations alone.
+The optional implementation ID and version let a host inspect which function it bound. The unversioned example has a single matching Var. Phase 4 uses metadata to distinguish multiple releases. Loading with `(reg/load-registry paths namespaces)` combines the first two steps. Passing an empty namespace list requests binding and fails if a function has no implementation. Omit the second argument to inspect declarations alone.
 
 ## Entity types and invocation
 
@@ -241,6 +244,33 @@ Run `clojure -M:demo types` or evaluate this in a fresh demo REPL.
 5. The nested call inherits the local registry. Every registry starts with the `:execution-function` type. Its invocation function calls the bound Var with one argument. The returned video map travels back to the caller.
 
 The example checks the shape of the declarations and the Acton's supported Activities. It does not install an Acton in a Garden or authorize access to real resources. The [type tests](../test/noema/types_test.clj) cover isolation, schema errors, publication, merges and invocation by UUID.
+
+## Versions and implementation resolution
+
+Run `clojure -M:demo versions`. The [walkthrough](../demo/noema/versions_demo.clj)
+uses one Activity, two releases of the same Acton and two releases of its
+handler. The declarations are in [versions.edn](../demo/registry/versions.edn).
+
+1. Register the Acton type with `:versioning :version` and load release 1.0.0.
+2. Call `(reg/resolve-version initial :acton :resources "^1.0.0")`. The returned
+   map records the Acton UUID, type, requested range and exact version 1.0.0.
+3. Register 1.1.0. The Acton keeps its UUID. The original selection still refers
+   to 1.0.0. Resolving the same range again now selects 1.1.0.
+4. Bind the two trusted video Vars. Each Acton names an exact handler version
+   in `:behavior`. That function's `:implementation` names the corresponding
+   Var through its metadata.
+5. Call both Actons with the same request in the same updated registry.
+
+| Selection | Acton | Handler | Implementation | Result |
+| --- | --- | --- | --- | --- |
+| Saved pin | 1.0.0 | 1.0.0 | 1.0.0 | Video |
+| Available upgrade | 1.1.0 | 1.1.0 | 1.2.0 | Video and metadata |
+
+The host keeps the original pin until it chooses to upgrade. An unavailable
+release fails lookup. The registry never substitutes another release for an
+exact pin. The [version tests](../test/noema/version_test.clj) also publish
+and reload the entries, restore a pin from EDN, check incompatible versions
+and show how live Garden revisions advance separately.
 
 ## The function runtime
 
@@ -482,8 +512,8 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 
 ```clojure
 (defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "bindings" "types" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|functions]" {:section section})))
+  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|functions]" {:section section})))
   (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
@@ -493,6 +523,9 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
   (when (or (nil? section) (= section "types"))
     (banner "Phase 3 — Entity types and invocation")
     (show "Read a resource through the Acton" (types-demo/walkthrough)))
+  (when (or (nil? section) (= section "versions"))
+    (banner "Phase 4 — Version and implementation resolution")
+    (show "Read using the pinned Acton and the available upgrade" (versions-demo/walkthrough)))
   (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try
@@ -500,7 +533,7 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
         (finally (reg/install! previous))))))
 ```
 
-`[& [section]]` takes the first command-line argument, or `nil` if none was supplied. An unsupported section raises an exception. With no section, all four examples run. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
+`[& [section]]` takes the first command-line argument, or `nil` if none was supplied. An unsupported section raises an exception. With no section, all five examples run. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
 
 ## What the demo proves
 

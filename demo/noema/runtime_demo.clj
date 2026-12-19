@@ -13,6 +13,7 @@
             [noema.rules :as rules]
             [noema.topo :as topo]
             [noema.types-demo :as types-demo]
+            [noema.versions-demo :as versions-demo]
             [noema.demo-impl]))
 
 (defn- banner [title]
@@ -125,8 +126,8 @@
      :result (exec/exec local id {:resource {:video "clip.mp4"}})}))
 
 (defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "bindings" "types" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|functions]" {:section section})))
+  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|functions]" {:section section})))
   (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
@@ -136,6 +137,9 @@
   (when (or (nil? section) (= section "types"))
     (banner "Phase 3 — Entity types and invocation")
     (show "Read a resource through the Acton" (types-demo/walkthrough)))
+  (when (or (nil? section) (= section "versions"))
+    (banner "Phase 4 — Version and implementation resolution")
+    (show "Read using the pinned Acton and the available upgrade" (versions-demo/walkthrough)))
   (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try

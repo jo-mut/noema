@@ -5,10 +5,11 @@ need no running iNasisi services.
 
 | Command | What it shows |
 | --- | --- |
-| `clojure -M:demo` | All four walkthroughs |
+| `clojure -M:demo` | All five walkthroughs |
 | `clojure -M:demo registry` | Phase 1. Register and query a Garden, Activity and Acton |
 | `clojure -M:demo bindings` | Phase 2. Load EDN locally and bind trusted Clojure functions |
 | `clojure -M:demo types` | Phase 3. Validate an Activity and invoke an Acton |
+| `clojure -M:demo versions` | Phase 4. Compare a pinned Acton with an available upgrade |
 | `clojure -M:demo functions` | Existing function loader, graph, invocation, overrides, rules and static checks |
 
 See the [full demo walkthrough](../doc/demo-walkthrough.md) for a file-by-file explanation, expected results and REPL examples.
@@ -99,6 +100,25 @@ The [type definitions](noema/types_demo.clj) validate the
 Only the Acton has an invocation function. It checks which Activity the
 request names, then calls the bound video handler in the same registry.
 This local example leaves Garden routing, grants and history to iNasisi.
+
+## Phase 4 — Versions
+
+Run `clojure -M:demo versions`. The demo first resolves `^1.0.0` with
+only version 1.0.0 available. It then adds 1.1.0 and invokes both releases
+in the updated registry.
+
+```clojure
+{:requested "^1.0.0"
+ :pinned {:version "1.0.0" :result {:video "clip.mp4"}}
+ :upgrade {:version "1.1.0"
+           :result {:video "clip.mp4" :metadata {:duration 12}}}}
+```
+
+[versions.edn](registry/versions.edn) pins each Acton to its own handler
+release. The new function declaration uses implementation 1.2.0 from
+[versions_demo.clj](noema/versions_demo.clj). The original still uses
+[video.clj](noema/video.clj). The demo keeps the saved selection in memory
+and leaves the installed registry unchanged.
 
 ## Two publishers, one name
 

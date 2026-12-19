@@ -1,7 +1,8 @@
 (ns noema.types-demo
   "Application-defined validation and invocation, using the existing video example."
   (:require [noema.exec :as exec]
-            [noema.registry :as reg]))
+            [noema.registry :as reg]
+            [noema.version :as version]))
 
 (defn valid-activity? [activity]
   (= :read (:effect activity)))
@@ -9,7 +10,10 @@
 (defn valid-acton? [{:keys [activities behavior]}]
   (and (set? activities)
        (every? simple-keyword? activities)
-       (simple-keyword? (:handler behavior))))
+       (let [handler (:handler behavior)]
+         (or (simple-keyword? handler)
+             (and (simple-keyword? (:key handler))
+                  (version/valid? (:version handler)))))))
 
 (defn invoke-acton [{:keys [activities behavior]} {:keys [activity resource]}]
   (when-not (contains? activities activity)

@@ -48,11 +48,12 @@ Clojure Var, `:id` tells Noema which function to bind by local key or UUID.
 `publish!` takes the complete declaration sequence and a separate output
 file. It returns a registry and saves the declarations with their IDs. Keep
 that file with the project and use one writer per file. Republishing reuses
-the IDs for matching types and keys even when order, docs or code change.
+the IDs for matching types and keys. Changes to a released descriptor
+require a new version.
 Publishers can use different output files for independent identities.
 
-- A fresh file starts fresh identities. Removing a declaration from a
-  publication removes its saved ID. Supply the original `:id` to keep it
+- A fresh file starts fresh identities. Removing an unversioned declaration
+  from a publication removes its saved ID. Supply the original `:id` to keep it
   through a rename or restore it later.
 - An explicit UUID or full UUID string is accepted. A conflicting ID for an
   existing type and key fails before the published file is replaced.
@@ -62,16 +63,79 @@ Publishers can use different output files for independent identities.
 - The publication contains data only. Bind implementations separately.
   Domain fields such as `:activities` and `:behavior` pass through unchanged.
 
+## Resolve and pin a version
+
+A local key identifies one UUID within a type. Several releases can share
+that UUID. Resolve a request once and keep the returned EDN map with the
+installation. Pass that map to `entity`, `invoke` or `exec` to use the exact
+release again.
+
+```clojure
+(require '[noema.registry :as reg]
+         '[noema.exec :as exec]
+         '[noema.types-demo :as demo])
+
+(def registry
+  (-> (reg/load-registry ["registry/versions.edn"])
+      demo/register-types
+      (reg/bind-sources '[noema.video noema.versions-demo])))
+
+(def pin (reg/resolve-version registry :acton :resources "^1.0.0"))
+(select-keys pin [:type :requested :version])
+;; => {:type :acton :requested "^1.0.0" :version "1.1.0"}
+
+(exec/invoke registry :acton pin
+             {:activity :read-resource
+              :resource {:video "clip.mp4" :metadata {:duration 12}}})
+;; => {:video "clip.mp4" :metadata {:duration 12}}
+```
+
+| Request | Selection |
+| --- | --- |
+| `"1.0.0"` | Exactly that release |
+| `"^1.0.0"` | Highest stable release from 1.0.0 up to, but excluding, 2.0.0 |
+| `"^0.2.0"` | Highest stable release from 0.2.0 up to, but excluding, 0.3.0 |
+| `"^0.0.3"` | Only 0.0.3 |
+| `:latest` | Highest stable release across major versions |
+
+Versions use three numeric components. A prerelease such as
+`"2.0.0-rc.1"` requires an exact request. Build suffixes and other range
+operators are unsupported. An unsatisfied request raises `:version-not-found`.
+Ordinary lookups, tag queries and the function graph use the latest stable
+release. Use `reg/descriptors` to inspect all releases.
+
+Type definitions can set `:versioning` to `:version` for immutable releases,
+`:revision` for a nonnegative live counter, or `:none` for unversioned data.
+Omitting the policy lets the descriptor choose. Each identity keeps one
+mode. An update to live data must increase its revision. Merges retain the
+highest revision and reject conflicting copies of the same revision or release.
+
+`publish!` retains earlier releases in the EDN file even when omitted from a
+later publication. Reusing an existing UUID and version with different data
+fails before the file changes. Publish and reload the saved EDN to keep pins
+valid across processes. The host decides when to replace a saved pin.
+
+A versioned execution function matches a Var with the same version by
+default. Set `:implementation {:id :video :version "1.2.0"}` to select
+independently by the Var's `:impl` and `:version` metadata. Every declared
+function release needs a matching trusted Var when binding. Code stays on
+the host. Keep older implementations available under distinct Vars.
+
+For nested calls that must stay pinned, specify the exact handler reference
+in the Acton, as in `{:handler {:key :read :version "1.0.0"}}`. A bare
+`:read` follows the current release. The [versions demo](demo/README.md#phase-4--versions)
+shows the two calls side by side.
+
 ## Looking up names
 
 Keys are unique per type within a set of declarations. An Activity and a
 Tool can both use `:read`. Use `(reg/entity registry :activity :read)` to
 choose the Activity. A missing match returns nil. Registration rejects
-duplicate UUIDs and duplicate keys within a type.
+conflicting UUIDs and duplicate unversioned keys within a type.
 
 Resolve local handler names and attach implementations before combining
-independent registries with `reg/merge-registries`. The last descriptor for
-the same ID wins. Different IDs sharing the same name survive the merge.
+independent registries with `reg/merge-registries`. For unversioned data, the last
+descriptor for the same ID wins. Different IDs sharing the same name survive the merge.
 An ambiguous lookup throws `ExceptionInfo` with `:error :ambiguous-key` and
 a `:candidates` map from type to a set of IDs. If both functions are called
 `:read`, invoke by the UUID resolved locally. See the
@@ -97,7 +161,7 @@ the completed registry globally.
 
 Each file must contain one EDN vector. An embedded `:impl`
 is rejected. The host chooses trusted namespaces explicitly. Binding
-requires one public function Var per execution function and rejects
+requires one matching public Var for each function release and rejects
 duplicate or unmatched implementations. Optional `:impl` and
 `:version` metadata describe the implementation. You can
 inspect them on the Var or in the static checker's `:sources`.
@@ -171,6 +235,8 @@ with `:id` metadata. To run the example in a fresh REPL, evaluate
 
 | Fn | Role |
 |----|------|
+| `noema.registry/resolve-version` | pin a typed key or UUID to a release |
+| `noema.registry/descriptors` | inspect all declarations, including historical releases |
 | `noema.registry/register-type` | register a type and validate its existing entities |
 | `noema.exec/invoke` | invoke by type and local key or UUID |
 | `noema.registry/publish!` | save declarations with stable IDs and return a local registry |

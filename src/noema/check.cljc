@@ -4,20 +4,22 @@
             [noema.registry :as reg]
             #?(:clj [clojure.java.io :as io])))
 
-(defn- entity-results [registry path]
+(defn- check-file [state path]
   (try
-    (into []
-          (map-indexed
-           (fn [i e]
-             (try
-               {:ok true :entity (reg/validate-entity! registry e)}
-               (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
-                 (assoc (ex-data ex) :path path :index i :entity e)))))
-          (map reg/normalize-entity (reg/read-edn-entities path)))
+    (reduce-kv
+     (fn [{:keys [registry] :as result} index declaration]
+       (try
+         (assoc result :registry (reg/register registry declaration))
+         (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
+           (let [{:keys [error id key] :as detail} (ex-data ex)]
+             (update result :errors conj
+                     (case error
+                       :duplicate-entity-keys {:error error :keys #{key}}
+                       :duplicate-entity-ids {:error error :ids #{id}}
+                       (assoc detail :path path :index index :entity declaration)))))))
+     state (reg/read-edn-entities path))
     (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
-      (let [{:keys [error index]} (ex-data ex)]
-        [(cond-> {:error (or error :invalid-edn) :path path}
-           (some? index) (assoc :index index))]))))
+      (update state :errors conj (ex-data ex)))))
 
 (defn- form->source
   "Read metadata from a public defn name and its optional attribute map."
@@ -83,80 +85,16 @@
               (recur (into front known-kids)
                      (into seen (conj unknown-kids id))))))))))
 
-(defn- dep-expansions
-  [entities resolve-ref]
-  (let [id->deps (into {}
-                       (map (fn [e]
-                              [(:id e)
-                               (into #{} (map resolve-ref) (:deps e))]))
-                       entities)]
+(defn- dep-expansions [registry]
+  ;; Local dependency keys refer to the current release. Check every historical
+  ;; descriptor as a root, even if a newer release removed a dependency.
+  (let [deps (fn [e] (into #{} (map #(reg/resolve-id registry :execution-function %)) (:deps e)))
+        current (into {} (map (juxt :id deps)) (reg/of-type registry :execution-function))]
     (into {}
-          (map (fn [e]
-                 (let [id (:id e)]
-                   [id (expand-deps id->deps id)])))
-          entities)))
-
-(defn- duplicates [refs]
-  (into #{} (keep (fn [[k n]] (when (> n 1) k))) (frequencies refs)))
-
-(defn- check-declarations
-  [edn-results source-paths]
-  (let [errors (filterv :error edn-results)
-        entities (into [] (comp (filter :ok) (map :entity)) edn-results)
-        ids (map :id entities)
-        dup-edn (duplicates ids)
-        keyed (filter :key entities)
-        pairs (map (juxt :type :key) keyed)
-        dup-keys (into #{} (map second) (duplicates pairs))
-        registry (when-not (or (seq dup-edn) (seq dup-keys))
-                   (reg/entities->registry entities))
-        resolve-ref #(reg/resolve-id registry :execution-function %)
-        edn-ids (get-in registry [:type->ids :execution-function] #{})
-        src (mapcat source-ids-in-file source-paths)
-        refs (map (comp resolve-ref :id) src)
-        dup-src (duplicates refs)
-        src-ids (set refs)
-        match? (and registry (seq source-paths))
-        missing-src (when match? (set/difference edn-ids src-ids))
-        orphan-src (when match? (set/difference src-ids edn-ids))
-        expansions (dep-expansions (filter #(= :execution-function (:type %)) entities) resolve-ref)
-        missing-deps (when registry
-                       (into {}
-                             (keep (fn [[id {:keys [missing]}]]
-                                     (when (seq missing) [id missing])))
-                             expansions))
-        errors (cond-> errors
-                 (seq dup-src)
-                 (conj {:error :duplicate-implementations
-                        :ids dup-src})
-                 (seq missing-src)
-                 (conj {:error :entity-without-source
-                        :ids missing-src})
-                 (seq orphan-src)
-                 (conj {:error :source-without-entity
-                        :ids orphan-src})
-                 (seq dup-edn)
-                 (conj {:error :duplicate-entity-ids
-                        :ids dup-edn})
-                 (seq dup-keys)
-                 (conj {:error :duplicate-entity-keys
-                        :keys dup-keys})
-                 (seq missing-deps)
-                 (conj {:error :missing-deps
-                        :by-entity missing-deps}))
-        ;; Each entity carries its dep expansion inline — the "fully expanded
-        ;; registry" view for humans and tooling (still not auto-exec).
-        expanded-entities
-        (mapv (fn [e]
-                (merge e (get expansions (:id e)
-                              {:direct #{}
-                               :expanded #{}
-                               :missing #{}})))
-              entities)]
-    {:entities expanded-entities
-     :sources (vec src)
-     :dep-expansion expansions
-     :errors errors}))
+          (for [e (reg/descriptors registry) :when (= :execution-function (:type e))
+                :let [id (:id e)
+                      ref (if (:version e) (select-keys e [:id :version]) id)]]
+            [ref (expand-deps (assoc current id (deps e)) id)]))))
 
 (defn check-paths
   "Compare declarations with source annotations without evaluating source files.
@@ -164,4 +102,22 @@
   ([edn-paths source-paths]
    (check-paths (reg/entities->registry []) edn-paths source-paths))
   ([registry edn-paths source-paths]
-   (check-declarations (mapcat (partial entity-results registry) edn-paths) source-paths)))
+   (let [base (assoc (reg/entities->registry []) :types (:types registry))
+         {:keys [registry errors]} (reduce check-file {:registry base :errors []} edn-paths)
+         sources (vec (mapcat source-ids-in-file source-paths))
+         binding-error (when (and (seq source-paths) (empty? errors))
+                         (try (reg/resolve-implementations registry sources) nil
+                              (catch #?(:clj clojure.lang.ExceptionInfo :cljs :default) ex
+                                (ex-data ex))))
+         expansions (dep-expansions registry)
+         missing (into {} (keep (fn [[ref {:keys [missing]}]]
+                                  (when (seq missing) [ref missing]))) expansions)]
+     {:entities (mapv (fn [e]
+                        (let [ref (if (:version e) (select-keys e [:id :version]) (:id e))]
+                          (merge e (get expansions ref {:direct #{} :expanded #{} :missing #{}}))))
+                      (reg/descriptors registry))
+      :sources sources
+      :dep-expansion expansions
+      :errors (cond-> errors
+                binding-error (conj binding-error)
+                (seq missing) (conj {:error :missing-deps :by-entity missing}))})))

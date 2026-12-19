@@ -2,11 +2,12 @@
  :tasks
  {check {:doc  "Check demo declarations and their matching source files in each scope"
          :requires ([noema.check :as check])
-         :task (doseq [[paths source]
-                       [[["demo/registry/entities.edn" "demo/registry/fixtures.edn"] "demo/noema/demo_impl.clj"]
-                        [["demo/registry/activities.edn" "demo/registry/video.edn"] "demo/noema/video.clj"]
-                        [["demo/registry/metadata.edn"] "demo/noema/metadata.clj"]]]
-                 (let [report (check/check-paths paths [source])]
+         :task (doseq [[paths sources]
+                       [[["demo/registry/entities.edn" "demo/registry/fixtures.edn"] ["demo/noema/demo_impl.clj"]]
+                        [["demo/registry/activities.edn" "demo/registry/video.edn"] ["demo/noema/video.clj"]]
+                        [["demo/registry/metadata.edn"] ["demo/noema/metadata.clj"]]
+                        [["demo/registry/versions.edn"] ["demo/noema/video.clj" "demo/noema/versions_demo.clj"]]]]
+                 (let [report (check/check-paths paths sources)]
                    (when (seq (:errors report))
                      (binding [*out* *err*]
                        (println report))

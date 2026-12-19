@@ -1,6 +1,7 @@
 (ns noema.specs
   "Spec names are internal. All data maps use unqualified keys."
-  (:require [clojure.spec.alpha :as s]))
+  (:require [clojure.spec.alpha :as s]
+            [noema.version :as version]))
 
 ;; Entities use UUIDs for identity and simple keywords for local references.
 (s/def ::id uuid?)
@@ -13,12 +14,23 @@
 (s/def ::ref-id (some-fn simple-keyword? uuid?))
 (s/def ::deps (s/coll-of ::ref-id :kind set?))
 
+(s/def ::version version/valid?)
+(s/def ::revision nat-int?)
+(s/def ::versioning #{:version :revision :none})
+
 (s/def ::entity
   (s/and (s/keys :req-un [::id ::type]
-                 :opt-un [::key ::tags ::docs])
+                 :opt-un [::key ::tags ::docs ::version ::revision])
+         #(not (and (:version %) (:revision %)))
          #(every? simple-keyword? (keys %))))
 
-(s/def ::execution-function (s/keys :opt-un [::context ::response ::deps]))
+(s/def ::implementation
+  (s/and map?
+         #(every? #{:id :version} (keys %))
+         #(or (:id %) (:version %))
+         #(or (not (contains? % :id)) (simple-keyword? (:id %)) (uuid? (:id %)))
+         #(or (not (contains? % :version)) (version/valid? (:version %)))))
+(s/def ::execution-function (s/keys :opt-un [::context ::response ::deps ::implementation]))
 
 (defn- function? [value]
   (or (fn? value)
@@ -28,18 +40,19 @@
 (s/def ::schema (some-fn function? s/spec?))
 (s/def ::invoke function?)
 (s/def ::type-definition
-  (s/and (s/keys :req-un [::key] :opt-un [::schema ::invoke])
+  (s/and (s/keys :req-un [::key] :opt-un [::schema ::invoke ::versioning])
          #(every? simple-keyword? (keys %))))
 (s/def ::types (s/map-of ::key ::type-definition))
 
 (s/def ::entities (s/map-of ::id ::entity))
+(s/def ::versions (s/map-of ::id (s/map-of ::version ::entity)))
 (s/def ::ids (s/coll-of ::id :kind set?))
 (s/def ::tag->ids (s/map-of simple-keyword? ::ids))
 (s/def ::type->ids (s/map-of ::type ::ids))
 (s/def ::key->type->ids (s/map-of ::key ::type->ids))
 
 (s/def ::registry
-  (s/keys :req-un [::types ::entities ::tag->ids ::type->ids ::key->type->ids]))
+  (s/keys :req-un [::types ::entities ::versions ::tag->ids ::type->ids ::key->type->ids]))
 
 ;; A dependency may still refer to a missing function by key.
 (s/def ::vertex-id
