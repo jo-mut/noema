@@ -11,6 +11,7 @@
             [noema.registry :as reg]
             [noema.registry-demo :as registry-demo]
             [noema.rules :as rules]
+            [noema.storage-demo :as storage-demo]
             [noema.topo :as topo]
             [noema.types-demo :as types-demo]
             [noema.versions-demo :as versions-demo]
@@ -125,9 +126,9 @@
                                   [:id :impl :version])
      :result (exec/exec local id {:resource {:video "clip.mp4"}})}))
 
-(defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|functions]" {:section section})))
+(defn -main [& [section path]]
+  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "storage" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|storage|functions]" {:section section})))
   (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
@@ -140,6 +141,9 @@
   (when (or (nil? section) (= section "versions"))
     (banner "Phase 4 — Version and implementation resolution")
     (show "Read using the pinned Acton and the available upgrade" (versions-demo/walkthrough)))
+  (when (or (nil? section) (= section "storage"))
+    (banner "Phase 5 — Storage")
+    (show "Restore and invoke the Resources Acton" (storage-demo/walkthrough path)))
   (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try

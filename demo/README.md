@@ -5,11 +5,12 @@ need no running iNasisi services.
 
 | Command | What it shows |
 | --- | --- |
-| `clojure -M:demo` | All five walkthroughs |
+| `clojure -M:demo` | All six walkthroughs |
 | `clojure -M:demo registry` | Phase 1. Register and query a Garden, Activity and Acton |
 | `clojure -M:demo bindings` | Phase 2. Load EDN locally and bind trusted Clojure functions |
 | `clojure -M:demo types` | Phase 3. Validate an Activity and invoke an Acton |
 | `clojure -M:demo versions` | Phase 4. Compare a pinned Acton with an available upgrade |
+| `clojure -M:demo storage` | Phase 5. Restore an Acton and invoke a historical release |
 | `clojure -M:demo functions` | Existing function loader, graph, invocation, overrides, rules and static checks |
 
 See the [full demo walkthrough](../doc/demo-walkthrough.md) for a file-by-file explanation, expected results and REPL examples.
@@ -119,6 +120,23 @@ release. The new function declaration uses implementation 1.2.0 from
 [versions_demo.clj](noema/versions_demo.clj). The original still uses
 [video.clj](noema/video.clj). The demo keeps the saved selection in memory
 and leaves the installed registry unchanged.
+
+## Phase 5 — Storage
+
+Run `clojure -M:demo storage` to try the memory adapter. To see the same
+Acton survive a restart, run these two commands from the project root.
+
+```bash
+clojure -M:demo storage target/storage.edn
+clojure -M:demo storage target/storage.edn
+```
+
+The [storage walkthrough](noema/storage_demo.clj) publishes the Activity and
+both Phase 4 releases when the file is absent. On the next run it reads the
+existing file, registers the types and binds the trusted video functions.
+Compare the Acton UUID across the two runs. Both should show version
+`"1.0.0"` and return `{:video "clip.mp4"}`. Open the file to see the UUIDs,
+release declarations and handler references.
 
 ## Two publishers, one name
 

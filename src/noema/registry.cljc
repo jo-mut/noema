@@ -1,9 +1,11 @@
 (ns noema.registry
   "Immutable entity registries indexed by ID, semantic key, type and tag."
-  (:require [clojure.edn :as edn]
-            [clojure.set :as set]
+  (:require [clojure.set :as set]
             [clojure.spec.alpha :as s]
             #?(:clj [clojure.java.io :as io])
+            #?(:clj [noema.storage.edn :as edn])
+            #?(:clj [noema.storage.file :as file])
+            #?(:clj [noema.storage.port :as storage])
             [noema.specs :as specs]
             [noema.version :as version]))
 
@@ -188,29 +190,11 @@
   [entity-seq]
   (reduce register empty-registry entity-seq))
 
-#?(:clj
-   (defn- read-vector [reader path]
-     (let [eof (Object.)
-           data (edn/read {:eof eof} reader)]
-       (when-not (and (vector? data) (identical? eof (edn/read {:eof eof} reader)))
-         (throw (ex-info "expected one EDN vector" {:path path :error :bad-edn-shape})))
-       (doseq [[index entity] (map-indexed vector data)]
-         (when (and (map? entity) (contains? entity :impl))
-           (throw (ex-info "implementations must be bound by the host"
-                           {:path path :index index :error :embedded-implementation}))))
-       data)))
-
 (defn read-edn-entities
   "Read one vector of declarations from a classpath resource or file, without binding code."
   [path]
   #?(:clj
-     (try
-       (let [source (or (when (string? path) (io/resource path)) (io/file path))]
-         (with-open [r (java.io.PushbackReader. (io/reader source :encoding "UTF-8"))]
-           (read-vector r path)))
-       (catch clojure.lang.ExceptionInfo e (throw e))
-       (catch Exception e
-         (throw (ex-info "cannot read registry EDN" {:path path :error :invalid-edn} e))))
+     (edn/read-declarations (or (when (string? path) (io/resource path)) (io/file path)))
      :cljs (throw (ex-info "read-edn-entities is CLJ/bb only" {:path path}))))
 
 (defn- resolve-deps
@@ -223,13 +207,23 @@
     entity))
 
 #?(:clj
-   (defn- previous-publication [file]
-     (if (.exists file)
-       (let [data (read-edn-entities file)]
-         (when-not (every? :id data)
-           (throw (ex-info "expected published entities with IDs" {:file file})))
-         (entities->registry data))
-       empty-registry)))
+   (defn- as-store [target]
+     (if (satisfies? storage/Storage target) target (file/store target))))
+
+#?(:clj
+   (defn- stored-registry [data]
+     (when-not (and (vector? data)
+                    (every? #(and (map? %) (:id %) (not (contains? % :impl))) data))
+       (throw (ex-info "expected published descriptors with IDs and no implementations"
+                       {:error :invalid-publication})))
+     (entities->registry data)))
+
+#?(:clj
+   (defn restore
+     "Rebuild a local registry from a store or published EDN file.
+     Register host types and bind trusted namespaces explicitly after restoring."
+     [target]
+     (stored-registry (storage/read-descriptors (as-store target)))))
 
 #?(:clj
    (defn- published-entity [previous local descriptor]
@@ -247,53 +241,47 @@
          e))))
 
 #?(:clj
-   (defn- write-publication! [file entities]
-     (let [text (binding [*print-length* nil *print-level* nil *print-namespace-maps* false
-                          *print-meta* false *print-dup* false]
-                  (prn-str entities))]
-       (when-not (= entities (edn/read-string text))
-         (throw (ex-info "entities must round-trip as EDN" {:file file})))
-       (io/make-parents file)
-       (let [tmp (java.io.File/createTempFile ".noema-" ".edn" (.getParentFile file))]
-         (try
-           (spit tmp text :encoding "UTF-8")
-           (java.nio.file.Files/move
-            (.toPath tmp) (.toPath file)
-            (into-array java.nio.file.CopyOption
-                        [java.nio.file.StandardCopyOption/ATOMIC_MOVE
-                         java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
-           (finally (.delete tmp)))))))
+   (defn- publication [registry declarations stored]
+     (let [previous (stored-registry stored)
+           [local assigned]
+           (reduce (fn [[r entries] declaration]
+                     (let [e (published-entity previous r declaration)]
+                       [(register r e) (conj entries e)]))
+                   [empty-registry []] declarations)
+           base (assoc empty-registry :types (:types registry))
+           ;; Releases are append-only. Live and unversioned data use the new snapshot.
+           history (mapcat vals (vals (:versions previous)))
+           retained (reduce register base history)
+           published (mapv (comp (partial resolve-deps retained)
+                                 (partial resolve-deps local)) assigned)
+           result (reduce register retained published)
+           entries (distinct (concat (remove #(and (:revision %)
+                                                   (not= % (get-in result [:entities (:id %)])))
+                                            published)
+                                     history))]
+       [(vec entries) result])))
 
 #?(:clj
    (defn publish!
-     "Write a snapshot to a separate EDN file, retaining immutable releases.
-     Reuse IDs by type and key from this file on subsequent calls.
-     An optional first registry provides only its trusted types. Keep one writer per file."
-     ([descriptors target] (publish! empty-registry descriptors target))
+     "Publish one scope to a store or EDN file. Reuse UUIDs by type and key,
+     retaining immutable releases. An optional registry supplies trusted types."
+     ([declarations target] (publish! empty-registry declarations target))
      ([registry declarations target]
       (when-not (sequential? declarations)
         (throw (ex-info "expected a sequence of declarations" {:target target})))
-      (locking #'publish!
-        (let [file (.getAbsoluteFile (io/file target))
-              previous (previous-publication file)
-              [local assigned]
-              (reduce (fn [[r entries] declaration]
-                        (let [e (published-entity previous r declaration)]
-                          [(register r e) (conj entries e)]))
-                      [empty-registry []] declarations)
-              base (assoc empty-registry :types (:types registry))
-              ;; Releases are append-only. Live and unversioned data use the new snapshot.
-              history (mapcat vals (vals (:versions previous)))
-              retained (reduce register base history)
-              published (mapv (comp (partial resolve-deps retained)
-                                    (partial resolve-deps local)) assigned)
-              result (reduce register retained published)
-              entries (distinct (concat (remove #(and (:revision %)
-                                                      (not= % (get-in result [:entities (:id %)])))
-                                               published)
-                                        history))]
-          (write-publication! file (vec entries))
-          result)))))
+      (storage/update-descriptors! (as-store target) (partial publication registry declarations)))))
+
+#?(:clj
+   (defn save!
+     "Publish all releases in a local registry, dropping runtime function bindings.
+     Return the published registry with host types and unbound functions."
+     [registry target]
+     (when-not (s/valid? ::specs/registry registry)
+       (throw (ex-info "expected a registry" {:error :invalid-registry})))
+     (publish! registry
+               (mapv #(if (= :execution-function (:type %)) (dissoc % :impl) %)
+                     (descriptors registry))
+               target)))
 
 (defn- function-ref [{:keys [id version]}]
   (if version {:id id :version version} id))

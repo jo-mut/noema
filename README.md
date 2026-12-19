@@ -63,6 +63,50 @@ Publishers can use different output files for independent identities.
 - The publication contains data only. Bind implementations separately.
   Domain fields such as `:activities` and `:behavior` pass through unchanged.
 
+## Store and restore a registry
+
+Use one store per publisher. Both adapters implement the
+[storage port](src/noema/storage/port.clj) and follow the same publication
+rules. Try this in `clojure -M:repl`.
+
+```clojure
+(require '[noema.registry :as reg]
+         '[noema.storage.memory :as memory]
+         '[noema.storage.file :as file]
+         '[noema.types-demo :as types]
+         '[noema.exec :as exec])
+
+(def store (memory/store))
+;; For a persistent publication, use (file/store "published/resources.edn").
+(reg/publish! (reg/read-edn-entities "registry/video.edn") store)
+
+(def local (-> (reg/restore store)
+               types/register-types
+               (reg/bind-sources '[noema.video])))
+
+(exec/invoke local :acton :resources
+             {:activity :read-resource :resource {:video "clip.mp4"}})
+;; => {:video "clip.mp4"}
+```
+
+- Use `publish!` for declarations. Use `(reg/save! local store)` for a registry
+  that already has UUIDs and may have bound functions. Both operations keep
+  all releases and replace the unversioned and revisioned declarations with
+  the supplied snapshot. Both return a local registry with unbound functions.
+- `restore` rebuilds the indexes from the saved descriptors. The host supplies
+  type definitions and trusted namespaces on each start. The store holds
+  declaration data, including implementation selectors and UUIDs. Runtime
+  bindings, derived graphs and live Garden state stay outside it.
+- A new store starts empty. A file path is shorthand for `file/store`.
+  Use one writer process per file. The file adapter writes a temporary sibling
+  and replaces the publication atomically. The memory adapter keeps EDN for
+  the lifetime of the store.
+- Restore and bind independent publishers separately before merging their
+  registries. This keeps local names like `:read` unambiguous during binding.
+
+The [storage demo](demo/README.md#phase-5--storage) reopens a publication
+in a fresh JVM and invokes a historical release.
+
 ## Resolve and pin a version
 
 A local key identifies one UUID within a type. Several releases can share
@@ -240,6 +284,9 @@ with `:id` metadata. To run the example in a fresh REPL, evaluate
 | `noema.registry/register-type` | register a type and validate its existing entities |
 | `noema.exec/invoke` | invoke by type and local key or UUID |
 | `noema.registry/publish!` | save declarations with stable IDs and return a local registry |
+| `noema.registry/save!` | publish a local registry after removing runtime bindings |
+| `noema.registry/restore` | rebuild a local registry from stored descriptors |
+| `noema.storage.memory/store` / `noema.storage.file/store` | open an independent memory store or a persistent EDN file |
 | `noema.registry/load-registry` | load EDN locally, optionally binding trusted namespaces |
 | `noema.registry/bind-sources` | bind annotated Vars to an existing registry |
 | `noema.registry/load!` | load, bind and install the global registry |

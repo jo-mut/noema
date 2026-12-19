@@ -1,11 +1,12 @@
 # noema demo walkthrough
 
-This guide follows the Clojure demo with EDN declarations. It covers five examples that you can run independently.
+This guide follows the Clojure demo with EDN declarations. It covers six examples that you can run independently.
 
 - [The registry](#the-registry) shows how a Travel Garden, a read Activity and a Resources Acton can coexist as portable EDN data. You can query them without running iNasisi.
 - [Local loading and binding](#local-loading-and-binding) connects an Acton handler to a Clojure function without installing a registry.
 - [Entity types and invocation](#entity-types-and-invocation) follows a read from an Acton to its bound handler.
 - [Versions and implementation resolution](#versions-and-implementation-resolution) compares a pinned Acton with a compatible upgrade.
+- [Storage](#storage) restores an Acton from memory or a file and binds the trusted implementations again.
 - [The function runtime](#the-function-runtime) follows a greeting from its EDN declaration to a running Clojure function. It also shows how to inspect dependencies, replace implementations in tests and check the declarations.
 - [The entry point](#the-entry-point) explains how the command line selects the examples and restores the registry.
 - [What the demo proves](#what-the-demo-proves) separates the working features from the planned integration.
@@ -16,11 +17,13 @@ Run these commands from the noema project root. No database or running Garden is
 
 | Command | Result |
 | --- | --- |
-| `clojure -M:demo` | All five examples, starting with the registry |
+| `clojure -M:demo` | All six examples, starting with the registry |
 | `clojure -M:demo registry` | The Phase 1 registry summary |
 | `clojure -M:demo bindings` | The Phase 2 local loading and binding summary |
 | `clojure -M:demo types` | The Phase 3 invocation walkthrough |
 | `clojure -M:demo versions` | The Phase 4 version walkthrough |
+| `clojure -M:demo storage` | The Phase 5 storage walkthrough in memory |
+| `clojure -M:demo storage target/storage.edn` | The same walkthrough using a persistent file |
 | `clojure -M:demo functions` | The seven steps of the function walkthrough |
 | `clojure -M:repl` | A REPL with the demo namespaces available |
 
@@ -31,6 +34,7 @@ Run these commands from the noema project root. No database or running Garden is
 | [demo/registry/entities.edn](../demo/registry/entities.edn) | The three entity declarations |
 | [demo/noema/registry_demo.clj](../demo/noema/registry_demo.clj) | Loading, two immutable registries and the summary returned by `walkthrough` |
 | [demo/noema/types_demo.clj](../demo/noema/types_demo.clj) | Acton and Activity schemas and the Acton invocation function |
+| [demo/noema/storage_demo.clj](../demo/noema/storage_demo.clj) | Restore a publication and execute a specific release |
 | [demo/noema/demo_impl.clj](../demo/noema/demo_impl.clj) | The executable implementations of `greet` and `format-greeting` |
 | [demo/registry/fixtures.edn](../demo/registry/fixtures.edn) | The declarations that give the functions names, tags, inputs, outputs and dependencies |
 | [demo/noema/runtime_demo.clj](../demo/noema/runtime_demo.clj) | The command-line entry point and printed walkthrough |
@@ -272,6 +276,40 @@ exact pin. The [version tests](../test/noema/version_test.clj) also publish
 and reload the entries, restore a pin from EDN, check incompatible versions
 and show how live Garden revisions advance separately.
 
+## Storage
+
+Run `clojure -M:demo storage target/storage.edn` twice. The second invocation
+starts a fresh JVM. The [example](../demo/noema/storage_demo.clj) uses a new
+in-memory store whenever you omit the file path.
+
+1. For a new store, `reg/publish!` reads the Activity and both releases of
+   the Acton and function from the demo declarations. Noema assigns three
+   UUIDs. Each pair of releases shares one UUID, giving five stored maps.
+2. `reg/restore` reads those maps through the [storage port](../src/noema/storage/port.clj)
+   and rebuilds the indexes. A missing ID in a publication is an error.
+   This prevents a reload from silently assigning a different identity.
+3. `types/register-types` validates the Activity and Acton declarations.
+   The host chooses `noema.video` and `noema.versions-demo` as trusted
+   namespaces. `reg/bind-sources` matches the Vars to each function release.
+4. The example requests Acton version `"1.0.0"` explicitly. Its handler
+   returns only the video, even with version `"1.1.0"` available.
+   The caller can also keep a resolved pin from Phase 4 and reuse it after
+   restoring the registry.
+
+The Acton UUID will vary with each new publication. Both invocations using
+the same file should print the same map.
+
+```clojure
+{:id #uuid "880f68aa-7c75-4319-902b-a76c5108dccb"
+ :version "1.0.0"
+ :result {:video "clip.mp4"}}
+```
+
+The [storage tests](../test/noema/storage_test.clj) also save an already bound
+registry with `reg/save!`, restore it and reuse a prior pin. The tests exercise
+the same publication rules against both adapters, including failed writes
+and independent publishers that each declare `:read`.
+
 ## The function runtime
 
 ### The two implementations
@@ -511,9 +549,9 @@ The demo prints the expanded entities, source references and errors using `selec
 The namespace requires the registry, graph, queries, dependency ordering, execution, rules and static checker used above. It also loads the demo namespaces. `defn-` makes the display helpers private. `banner` prints section headings and `show` prints a label followed by a formatted value.
 
 ```clojure
-(defn -main [& [section]]
-  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "functions"} section)
-    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|functions]" {:section section})))
+(defn -main [& [section path]]
+  (when-not (contains? #{nil "registry" "bindings" "types" "versions" "storage" "functions"} section)
+    (throw (ex-info "Use clojure -M:demo [registry|bindings|types|versions|storage|functions]" {:section section})))
   (when (or (nil? section) (= section "registry"))
     (banner "Phase 1 — Registry")
     (show "A Garden, an Activity and an Acton" (registry-demo/walkthrough)))
@@ -526,6 +564,9 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
   (when (or (nil? section) (= section "versions"))
     (banner "Phase 4 — Version and implementation resolution")
     (show "Read using the pinned Acton and the available upgrade" (versions-demo/walkthrough)))
+  (when (or (nil? section) (= section "storage"))
+    (banner "Phase 5 — Storage")
+    (show "Restore and invoke the Resources Acton" (storage-demo/walkthrough path)))
   (when (or (nil? section) (= section "functions"))
     (let [previous (reg/current)]
       (try
@@ -533,7 +574,7 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
         (finally (reg/install! previous))))))
 ```
 
-`[& [section]]` takes the first command-line argument, or `nil` if none was supplied. An unsupported section raises an exception. With no section, all five examples run. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
+`[& [section path]]` takes the section name and an optional file path for the storage example. An unsupported section raises an exception. With no section, all six examples run. Only the function example installs a global registry, so only that branch needs a `try` with `finally`. Restoration runs even when a step throws.
 
 ## What the demo proves
 
@@ -542,7 +583,7 @@ The namespace requires the registry, graph, queries, dependency ordering, execut
 | Read EDN descriptors, resolve UUIDs and keys, query by type and tag | Validate full iNasisi contracts through the existing adapters |
 | Discover annotated function Vars, invoke by name and substitute test implementations | Invoke Tools through the iNasisi effector gate |
 | Inspect the existing function graph and dependencies | Derive the live Garden's available Activities and routes |
-| Keep two independent registry values in memory | Persist registry state or authorize access across Gardens |
+| Restore registry descriptors from memory or EDN and rebind trusted code | Persist live Garden state or authorize access across Gardens |
 
 The function graph selects execution functions in a mixed registry. It resolves local keys to function UUIDs.
 
